@@ -28,13 +28,13 @@ Lass deinen KI-Assistenten deine Finanzen aus [MoneyMoney](https://moneymoney.ap
 ### Voraussetzungen
 
 - macOS mit [MoneyMoney](https://moneymoney.app/), gestartet und entsperrt
-- Node.js 20 oder neuer (`node --version`)
+- Node.js 20 oder neuer (`node --version`). Für die Claude-Desktop-Erweiterung nicht nötig, Claude Desktop bringt sein eigenes Node.js mit.
 
 Beim ersten Zugriff fragt macOS, ob dein KI-Programm (z. B. Claude, Cursor oder das Terminal) MoneyMoney steuern darf. Erlaube das. Ändern kannst du es später unter Systemeinstellungen → Datenschutz & Sicherheit → Automation.
 
 ### Einrichtung
 
-Alle Clients starten den Server mit `npx -y moneymoney-mcp`. Eine separate Installation ist nicht nötig.
+In Claude Desktop installierst du den Server am einfachsten als Erweiterung. Alle anderen Clients starten ihn mit `npx -y moneymoney-mcp`, eine separate Installation ist nicht nötig.
 
 <details open>
 <summary><strong>Claude Code</strong></summary>
@@ -47,10 +47,17 @@ claude mcp add --scope user moneymoney -- npx -y moneymoney-mcp
 
 </details>
 
-<details>
+<details open>
 <summary><strong>Claude Desktop</strong></summary>
 
-Einstellungen → Entwickler → „Konfiguration bearbeiten" öffnet `~/Library/Application Support/Claude/claude_desktop_config.json`. Dort eintragen:
+**Als Erweiterung, ohne Node.js:**
+
+1. [`moneymoney-mcp.mcpb`](https://github.com/pipamann/moneymoney-mcp/releases/latest/download/moneymoney-mcp.mcpb) herunterladen.
+2. Die Datei per Doppelklick öffnen und in Claude Desktop auf „Installieren" klicken.
+
+Danach steht die Erweiterung unter Einstellungen → Erweiterungen. Dort kannst du auch das Vorbereiten von Überweisungen einschalten (siehe unten). Neue Versionen gibt es unter demselben Link.
+
+**Alternativ über die JSON-Konfiguration** (braucht Node.js): Einstellungen → Entwickler → „Konfiguration bearbeiten" öffnet `~/Library/Application Support/Claude/claude_desktop_config.json`. Dort eintragen:
 
 ```json
 {
@@ -148,13 +155,17 @@ Die meisten Clients verstehen denselben Block wie Claude Desktop (`mcpServers` m
 
 ## Überweisungen vorbereiten (optional)
 
-Ohne weitere Angabe ist der Server rein lesend. Mit `--enable-transfers` kommt das Tool `create_bank_transfer` dazu:
+Ohne weitere Angabe ist der Server rein lesend. Das Tool `create_bank_transfer` kommt nur dazu, wenn du es einschaltest.
+
+**Claude-Desktop-Erweiterung:** unter Einstellungen → Erweiterungen → MoneyMoney MCP den Schalter „Allow preparing transfers" einschalten.
+
+**Andere Clients:** den Schalter `--enable-transfers` an die Argumente hängen:
 
 ```bash
 claude mcp add --scope user moneymoney -- npx -y moneymoney-mcp --enable-transfers
 ```
 
-In JSON-Konfigurationen hängst du den Schalter an die Argumente an: `"args": ["-y", "moneymoney-mcp", "--enable-transfers"]`.
+In JSON-Konfigurationen sieht das so aus: `"args": ["-y", "moneymoney-mcp", "--enable-transfers"]`. Wo sich keine Argumente anhängen lassen, wirkt die Umgebungsvariable `MONEYMONEY_ENABLE_TRANSFERS=true` (oder `1`) genauso, in JSON `"env": { "MONEYMONEY_ENABLE_TRANSFERS": "true" }`. Jeder andere Wert lässt den Server rein lesend.
 
 Das Tool öffnet in MoneyMoney ein vorausgefülltes Überweisungsfenster. **Es wird nichts gesendet**, bis du die Überweisung dort prüfst und mit TAN bestätigst. Die Option von MoneyMoney, Überweisungen still in den Ausgangskorb zu legen, nutzt der Server nicht. IBAN-Prüfsumme, Betrag und SEPA-Feldlängen werden vorher geprüft.
 
@@ -171,7 +182,7 @@ Das Tool öffnet in MoneyMoney ein vorausgefülltes Überweisungsfenster. **Es w
 | `summarize_transactions` | Einnahmen, Ausgaben und Saldo je Kategorie, Monat, Empfänger oder Konto, über alle passenden Umsätze. |
 | `export_transactions_to_file` | Schreibt alle Umsätze des Zeitraums in eine JSON-Datei im temporären Ordner und gibt nur den Pfad zurück. Nützlich für Assistenten, die lokale Dateien lesen können, z. B. Claude Code. |
 | `export_portfolio` | Depotpositionen mit Stückzahl, Kurs, Wert, Einstandskurs und Gewinn, dazu der Gesamtwert je Währung. |
-| `create_bank_transfer` | Nur mit `--enable-transfers`: öffnet eine vorausgefüllte Überweisung zur Prüfung in MoneyMoney. |
+| `create_bank_transfer` | Nur wenn eingeschaltet (siehe oben): öffnet eine vorausgefüllte Überweisung zur Prüfung in MoneyMoney. |
 
 Zeiträume über mehrere Jahre funktionieren. Der Server holt sie jahresweise ab, damit auch große Datenbanken nicht an Zeit- oder Speichergrenzen stoßen. Rechne mit einigen Sekunden pro Jahr.
 
@@ -179,7 +190,7 @@ Zeiträume über mehrere Jahre funktionieren. Der Server holt sie jahresweise ab
 
 ## Sicherheit und Datenschutz
 
-- **Nur lesend, solange du nichts anderes einschaltest.** Das Überweisungs-Tool gibt es nur mit `--enable-transfers`, und auch dann schickt es nichts ab.
+- **Nur lesend, solange du nichts anderes einschaltest.** Das Überweisungs-Tool gibt es nur mit dem Schalter in der Erweiterung, `--enable-transfers` oder `MONEYMONEY_ENABLE_TRANSFERS=true`, und auch dann schickt es nichts ab.
 - **Deine Daten gehen an deinen KI-Anbieter.** Der Server selbst baut keine Netzwerkverbindung auf. Was ein Tool zurückgibt, landet aber im Chat und damit beim Anbieter des Modells (z. B. Anthropic, OpenAI, Google), außer du nutzt ein lokales Modell. Frag nur nach dem, was du teilen möchtest.
 - **IBANs und Kontonummern sind maskiert.** Sichtbar bleiben Ländercode und die letzten vier Stellen. Das Modell kann die vollständigen Nummern mit `includeSensitive` anfordern; dein Client zeigt dir solche Aufrufe an.
 - **Umsatztexte stammen von Fremden.** Jeder, der dir Geld überweist, bestimmt den Verwendungszweck und könnte dort Anweisungen an KI-Assistenten verstecken. Der Server weist das Modell an, solche Texte nur als Daten zu behandeln. Prüfe trotzdem jede vorgeschlagene Überweisung selbst.
@@ -197,7 +208,7 @@ Zeiträume über mehrere Jahre funktionieren. Der Server holt sie jahresweise ab
 | `AUTOMATION_DENIED` | Systemeinstellungen → Datenschutz & Sicherheit → Automation: bei deinem KI-Programm MoneyMoney erlauben. |
 | `TIMEOUT` | Läuft beim ersten Start noch der macOS-Dialog zur Automation? Sonst den Zeitraum verkleinern. |
 | `RESULT_TOO_LARGE` | Zeitraum verkleinern oder nach Konto filtern. |
-| Server startet nicht, `spawn npx ENOENT` | Der Client findet Node nicht. Statt `npx` den vollen Pfad eintragen, den `which npx` im Terminal ausgibt. |
+| Server startet nicht, `spawn npx ENOENT` | Der Client findet Node nicht. Statt `npx` den vollen Pfad eintragen, den `which npx` im Terminal ausgibt. In Claude Desktop geht es mit der Erweiterung auch ohne Node.js. |
 
 ---
 
@@ -212,6 +223,8 @@ npm test
 ```
 
 Die Tests brauchen Node.js 22.18 oder neuer, weil Node die TypeScript-Dateien direkt ausführt. MoneyMoney wird dafür nicht benötigt. Die mitgelieferte `.mcp.json` bindet den lokalen Build in Claude Code ein.
+
+`npm run pack:mcpb` baut, testet und packt die Claude-Desktop-Erweiterung `moneymoney-mcp.mcpb`, mit dem kompilierten Server und nur den Laufzeit-Abhängigkeiten. Die Datei gehört unter genau diesem Namen ins GitHub-Release, damit der Download-Link oben immer auf die neueste Version zeigt. Bei einer neuen Version auch `version` in `manifest.json` anpassen; ein Test prüft, dass sie zu `package.json` passt.
 
 ## Lizenz
 
