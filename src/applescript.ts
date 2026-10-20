@@ -1,50 +1,123 @@
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileException } from "node:child_process";
 import {
+  AppNotFoundError,
   AppNotRunningError,
   AppleScriptError,
   AutomationDeniedError,
   DatabaseLockedError,
-  MoneyMoneyError,
+  type MoneyMoneyError,
   ResultTooLargeError,
-} from "./errors.js";
+  TimeoutError,
+  UnsupportedPlatformError,
+} from "./errors.ts";
 
+const OSASCRIPT = "/usr/bin/osascript";
 const TIMEOUT_MS = 30_000;
+const MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 
 /**
- * Escape a string for safe interpolation into AppleScript source.
- * Handles backslashes and double quotes.
+ * Runs an AppleScript `on run argv` script with the given arguments and
+ * returns stdout. Injected into the tools so tests can fake MoneyMoney.
  */
-export function escapeAppleScript(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+export type ScriptRunner = (script: string, args: readonly string[]) => Promise<string>;
+
+/** A MoneyMoney command: fixed script source plus the values it reads from argv. */
+export interface MoneyMoneyCommand {
+  script: string;
+  args: string[];
 }
 
 /**
- * Classify stderr/exit code into typed errors.
+ * Parameter of a MoneyMoney command. Strings are passed to osascript as
+ * arguments and never become part of the script source, so no value can
+ * change what the script does. Numbers are written as literals after a
+ * strict format check. Undefined values are left out.
  */
-function classifyError(stderr: string): MoneyMoneyError {
-  const lower = stderr.toLowerCase();
-  if (lower.includes("locked") || lower.includes("error -2")) {
-    return new DatabaseLockedError();
+export type CommandParam = readonly [keyword: string, value: string | number | undefined];
+
+function numberLiteral(value: number): string {
+  const text = String(value);
+  if (!Number.isFinite(value) || !/^-?\d+(\.\d+)?$/.test(text)) {
+    throw new AppleScriptError(`Refusing to pass ${text} to MoneyMoney as a number.`);
   }
-  if (
-    lower.includes("not running") ||
-    lower.includes("connection is invalid") ||
-    lower.includes("application isn't running")
-  ) {
-    return new AppNotRunningError();
+  return text;
+}
+
+/**
+ * Build `tell application "MoneyMoney" to <verb> <keyword> (item n of argv) ...`.
+ * `verb`, the keywords and `suffix` must be constants from this code base.
+ */
+export function buildCommand(
+  verb: string,
+  params: readonly CommandParam[] = [],
+  suffix?: string,
+): MoneyMoneyCommand {
+  const parts = [verb];
+  const args: string[] = [];
+  for (const [keyword, value] of params) {
+    if (value === undefined) continue;
+    if (typeof value === "number") {
+      parts.push(`${keyword} ${numberLiteral(value)}`);
+    } else {
+      args.push(value);
+      parts.push(`${keyword} (item ${args.length} of argv)`);
+    }
   }
-  if (lower.includes("not allowed") || lower.includes("not permitted")) {
+  if (suffix) parts.push(suffix);
+  const script = [
+    "on run argv",
+    `tell application "MoneyMoney" to ${parts.join(" ")}`,
+    "end run",
+  ].join("\n");
+  return { script, args };
+}
+
+/**
+ * Pull MoneyMoney's own message out of osascript's stderr, e.g.
+ * `33:123: execution error: MoneyMoney got an error: Account X does not exist. (-2720)`.
+ */
+export function extractErrorMessage(stderr: string): string {
+  const message = stderr
+    .trim()
+    .replace(/^\d+:\d+: /, "")
+    .replace(/^(?:execution|syntax) error: /, "")
+    // "MoneyMoney got an error: ", or localized like "„MoneyMoney“ hat einen Fehler erhalten: "
+    .replace(/^[^:\n]*MoneyMoney[^:\n]*: /, "")
+    .replace(/ \(-?\d+\)$/, "")
+    .trim();
+  return message || "Unknown AppleScript error";
+}
+
+/**
+ * Turn a failed osascript run into a typed error. The checks on stderr use
+ * AppleScript error numbers where they exist, because the texts are localized.
+ */
+export function classifyError(
+  error: Pick<ExecFileException, "code" | "killed">,
+  stderr: string,
+): MoneyMoneyError {
+  if (error.code === "ENOENT") return new UnsupportedPlatformError();
+  // Checked before `killed`: Node also kills the child when the buffer overflows.
+  if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return new ResultTooLargeError();
+  if (error.killed) return new TimeoutError(TIMEOUT_MS / 1000);
+
+  const message = extractErrorMessage(stderr);
+  if (/\(-1743\)|not authori[sz]ed to send apple events/i.test(stderr)) {
     return new AutomationDeniedError();
   }
-  if (lower.includes("maxbuffer length exceeded") || lower.includes("maxbuffer")) {
-    return new ResultTooLargeError();
+  // -600: application isn't running, -609: connection is invalid (app quit mid-call)
+  if (/\((-600|-609)\)/.test(stderr)) return new AppNotRunningError();
+  if (/^locked database\b|\bdatabase is locked\b/i.test(message)) {
+    return new DatabaseLockedError();
   }
-  return new AppleScriptError(stderr.trim() || "Unknown AppleScript error");
+  // Without MoneyMoney's dictionary its commands do not compile.
+  if (/syntax error:.*\((-2740|-2741)\)/s.test(stderr)) return new AppNotFoundError();
+  return new AppleScriptError(message);
 }
 
 /**
- * Simple serialization queue. Ensures only one osascript call runs at a time
- * to avoid MoneyMoney locking issues.
+ * Serialization queue: MoneyMoney handles one AppleScript request at a time,
+ * so concurrent tool calls wait for each other.
  */
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -57,21 +130,18 @@ function enqueue<T>(fn: () => Promise<T>): Promise<T> {
   return task;
 }
 
-/**
- * Execute an AppleScript via osascript and return stdout.
- * Calls are serialized to prevent concurrent access to MoneyMoney.
- */
-export function runAppleScript(script: string): Promise<string> {
-  return enqueue(
+/** Run a script with osascript. The `--` keeps arguments like "-s" from being read as options. */
+export const runAppleScript: ScriptRunner = (script, args) =>
+  enqueue(
     () =>
       new Promise<string>((resolve, reject) => {
         execFile(
-          "/usr/bin/osascript",
-          ["-e", script],
-          { timeout: TIMEOUT_MS, maxBuffer: 50 * 1024 * 1024 },
+          OSASCRIPT,
+          ["-e", script, "--", ...args],
+          { timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER_BYTES, encoding: "utf8" },
           (error, stdout, stderr) => {
             if (error) {
-              reject(classifyError(stderr || error.message));
+              reject(classifyError(error, stderr));
               return;
             }
             resolve(stdout);
@@ -79,12 +149,8 @@ export function runAppleScript(script: string): Promise<string> {
         );
       }),
   );
-}
 
-/**
- * Run a MoneyMoney AppleScript command. Wraps the command in a `tell` block.
- */
-export function runMoneyMoneyCommand(command: string): Promise<string> {
-  const script = `tell application "MoneyMoney" to ${command}`;
-  return runAppleScript(script);
+/** Run a command built with {@link buildCommand}. */
+export function runCommand(runner: ScriptRunner, command: MoneyMoneyCommand): Promise<string> {
+  return runner(command.script, command.args);
 }

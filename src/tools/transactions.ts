@@ -1,189 +1,392 @@
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { escapeAppleScript, runMoneyMoneyCommand } from "../applescript.js";
-import { formatDate, parsePlist } from "../plist.js";
+import { join } from "node:path";
+import * as z from "zod";
+import { buildCommand, runCommand, type ScriptRunner } from "../applescript.ts";
+import { addDays, addYears, type DayRange, daySchema, formatDay, localDay, splitRange } from "../dates.ts";
+import { roundCents } from "../money.ts";
+import { bool, date, dictArray, num, parsePlist, str } from "../plist.ts";
+import { accountNames, loadAccounts } from "./accounts.ts";
+import { categoryPaths, loadCategories } from "./categories.ts";
 
-interface RawTransaction {
-  id?: number;
-  accountNumber?: string;
-  accountUuid?: string;
-  amount?: number;
-  bankCode?: string;
-  booked?: boolean;
-  bookingDate?: string | Date;
-  bookingText?: string;
-  categoryUuid?: string;
-  checkmark?: boolean;
-  currency?: string;
-  endToEndReference?: string;
-  name?: string;
-  purpose?: string;
-  valueDate?: string | Date;
-}
+// --- Inputs -----------------------------------------------------------------
 
-interface RawTransactionExport {
-  creator?: string;
-  transactions?: RawTransaction[];
-}
+export const filterShape = {
+  account: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Account UUID, IBAN, account number, name or group name (see export_accounts)"),
+  category: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Category UUID or name; separate nested names with a backslash, e.g. Haushalt\\Lebensmittel"),
+  fromDate: daySchema.optional().describe("First booking date, YYYY-MM-DD. Default: 12 months before toDate"),
+  toDate: daySchema
+    .optional()
+    .describe("Last booking date, YYYY-MM-DD, inclusive. Default: today. Use a future date to include scheduled transactions"),
+};
 
-export interface Transaction {
-  id: number | undefined;
-  date: string | undefined;
-  valueDate: string | undefined;
-  name: string;
-  amount: number;
-  currency: string | undefined;
-  purpose: string | undefined;
-  bookingText: string | undefined;
-  categoryUuid: string | undefined;
-  accountUuid: string | undefined;
-  checkmark: boolean;
-  booked: boolean;
-}
+export const matchShape = {
+  search: z
+    .string()
+    .trim()
+    .min(2)
+    .optional()
+    .describe(
+      "Case-insensitive text matched against counterparty name and IBAN, purpose, booking text, comment and SEPA references",
+    ),
+  amountMin: z.number().nonnegative().optional().describe("Minimum absolute amount (matches money in and out)"),
+  amountMax: z.number().nonnegative().optional().describe("Maximum absolute amount (matches money in and out)"),
+};
 
-export interface TransactionsResult {
-  transactions: Transaction[];
-  totalCount: number;
-  returned: number;
-  truncated: boolean;
-}
-
-export interface ToFileResult {
-  filePath: string;
-  totalCount: number;
-  account: string | undefined;
-  fromDate: string | undefined;
-  toDate: string | undefined;
-}
-
-async function fetchRawTransactions(params: {
+interface Filter {
   account?: string;
   category?: string;
   fromDate?: string;
   toDate?: string;
-}): Promise<RawTransaction[]> {
-  const parts: string[] = ["export transactions"];
-
-  if (params.account) {
-    parts.push(`from account "${escapeAppleScript(params.account)}"`);
-  }
-  if (params.category) {
-    parts.push(`from category "${escapeAppleScript(params.category)}"`);
-  }
-
-  // MoneyMoney requires date parameters when account/category filters are used
-  const fromDate = params.fromDate ?? "2000-01-01";
-  const toDate = params.toDate ?? new Date().toISOString().split("T")[0];
-  parts.push(`from date "${escapeAppleScript(fromDate)}"`);
-  parts.push(`to date "${escapeAppleScript(toDate)}"`);
-
-  parts.push('as "plist"');
-
-  const xml = await runMoneyMoneyCommand(parts.join(" "));
-  const data = parsePlist(xml) as RawTransactionExport;
-
-  return Array.isArray(data?.transactions) ? data.transactions : [];
 }
 
-function mapTransaction(t: RawTransaction): Transaction {
-  return {
-    id: t.id,
-    date: formatDate(t.bookingDate),
-    valueDate: formatDate(t.valueDate),
-    name: t.name ?? "",
-    amount: t.amount ?? 0,
-    currency: t.currency,
-    purpose: t.purpose,
-    bookingText: t.bookingText,
-    categoryUuid: t.categoryUuid,
-    accountUuid: t.accountUuid,
-    checkmark: t.checkmark ?? false,
-    booked: t.booked ?? true,
-  };
-}
-
-export async function exportTransactions(params: {
-  account?: string;
-  category?: string;
-  fromDate?: string;
-  toDate?: string;
-  limit?: number;
-  toFile?: boolean;
-}): Promise<TransactionsResult | ToFileResult> {
-  const raw = await fetchRawTransactions(params);
-
-  if (params.toFile) {
-    const transactions = raw.map(mapTransaction);
-    const filePath = join(tmpdir(), `moneymoney-export-${Date.now()}.json`);
-    await writeFile(filePath, JSON.stringify(transactions, null, 2));
-    return {
-      filePath,
-      totalCount: transactions.length,
-      account: params.account,
-      fromDate: params.fromDate,
-      toDate: params.toDate,
-    };
-  }
-
-  const limit = params.limit ?? 200;
-  const totalCount = raw.length;
-  const truncated = totalCount > limit;
-  const sliced = truncated ? raw.slice(0, limit) : raw;
-  const transactions = sliced.map(mapTransaction);
-
-  return {
-    transactions,
-    totalCount,
-    returned: transactions.length,
-    truncated,
-  };
-}
-
-export interface SearchResult {
-  transactions: Transaction[];
-  totalScanned: number;
-  matchCount: number;
-}
-
-export async function searchTransactions(params: {
-  account?: string;
-  category?: string;
-  fromDate?: string;
-  toDate?: string;
+interface Match {
   search?: string;
   amountMin?: number;
   amountMax?: number;
-}): Promise<SearchResult> {
-  const raw = await fetchRawTransactions(params);
-  const searchLower = params.search?.toLowerCase();
+}
 
-  const matched = raw.filter((t) => {
-    if (searchLower) {
-      const haystack = [
-        t.name,
-        t.purpose,
-        t.bookingText,
-        t.accountNumber,
-        t.endToEndReference,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      if (!haystack.includes(searchLower)) return false;
+/** Shared cross-field checks, used with `.superRefine` on the tool input schemas. */
+export function checkFilter(value: Filter & Match, ctx: z.RefinementCtx): void {
+  if (value.fromDate && value.toDate && value.fromDate > value.toDate) {
+    ctx.addIssue({ code: "custom", path: ["fromDate"], message: "fromDate must not be after toDate" });
+  }
+  if (value.amountMin !== undefined && value.amountMax !== undefined && value.amountMin > value.amountMax) {
+    ctx.addIssue({ code: "custom", path: ["amountMin"], message: "amountMin must not be greater than amountMax" });
+  }
+}
+
+// --- Outputs ----------------------------------------------------------------
+
+export const transactionSchema = z.object({
+  id: z.number().optional(),
+  date: z.string().describe("Booking date"),
+  valueDate: z.string().optional().describe("Only present when it differs from the booking date"),
+  name: z.string().optional().describe("Counterparty"),
+  amount: z.number().describe("Negative when money goes out"),
+  currency: z.string().optional(),
+  purpose: z.string().optional(),
+  bookingText: z.string().optional(),
+  category: z.string().optional(),
+  account: z.string().optional(),
+  comment: z.string().optional(),
+  booked: z.boolean().describe("false for pending or scheduled transactions"),
+  checkmark: z.literal(true).optional(),
+});
+
+export const totalsSchema = z.array(
+  z.object({
+    currency: z.string(),
+    count: z.number(),
+    income: z.number().describe("Sum of positive amounts"),
+    expenses: z.number().describe("Sum of negative amounts"),
+    net: z.number(),
+  }),
+);
+
+const rangeShape = {
+  from: z.string(),
+  to: z.string(),
+};
+
+export const listOutputSchema = z.object({
+  ...rangeShape,
+  totalCount: z.number().describe("Matching transactions in the whole range"),
+  offset: z.number(),
+  returned: z.number(),
+  hasMore: z.boolean().describe("More matching transactions follow; raise offset to page"),
+  totals: totalsSchema.describe("Over all matching transactions in the range, not only the returned ones"),
+  transactions: z.array(transactionSchema).describe("Newest first"),
+});
+
+export const fileOutputSchema = z.object({
+  ...rangeShape,
+  filePath: z.string(),
+  totalCount: z.number(),
+  totals: totalsSchema,
+});
+
+export const summaryOutputSchema = z.object({
+  ...rangeShape,
+  groupBy: z.string(),
+  totalCount: z.number(),
+  totals: totalsSchema,
+  groups: z.array(
+    z.object({
+      key: z.string(),
+      currency: z.string(),
+      count: z.number(),
+      income: z.number(),
+      expenses: z.number(),
+      net: z.number(),
+    }),
+  ),
+  omittedGroups: z.number().describe("Groups left out because of limit; they are still part of totals"),
+});
+
+export type Transaction = z.infer<typeof transactionSchema>;
+export type ListResult = z.infer<typeof listOutputSchema>;
+export type FileResult = z.infer<typeof fileOutputSchema>;
+export type SummaryResult = z.infer<typeof summaryOutputSchema>;
+export type RawTransaction = Record<string, unknown>;
+
+// --- Fetching ---------------------------------------------------------------
+
+export function resolveRange(filter: Filter, now: Date): DayRange {
+  const to = filter.toDate ?? localDay(now);
+  // The last 12 months, which is exactly one export window.
+  return { from: filter.fromDate ?? addDays(addYears(to, -1), 1), to };
+}
+
+interface Labels {
+  accounts: Map<string, string>;
+  categories: Map<string, string>;
+}
+
+async function loadLabels(runner: ScriptRunner): Promise<Labels> {
+  const accounts = accountNames(await loadAccounts(runner));
+  const categories = categoryPaths(await loadCategories(runner));
+  return { accounts, categories };
+}
+
+export function mapTransaction(t: RawTransaction, labels: Labels): Transaction {
+  const booking = date(t.bookingDate);
+  const value = date(t.valueDate);
+  const day = booking ? formatDay(booking) : "";
+  const valueDay = value ? formatDay(value) : undefined;
+  const categoryUuid = str(t.categoryUuid);
+  const accountUuid = str(t.accountUuid);
+  return {
+    id: num(t.id),
+    date: day,
+    valueDate: valueDay !== day ? valueDay : undefined,
+    name: str(t.name),
+    amount: num(t.amount) ?? 0,
+    currency: str(t.currency),
+    purpose: str(t.purpose),
+    bookingText: str(t.bookingText),
+    category: (categoryUuid && labels.categories.get(categoryUuid)) || str(t.category),
+    account: accountUuid ? labels.accounts.get(accountUuid) : undefined,
+    comment: str(t.comment),
+    booked: bool(t.booked) ?? true,
+    checkmark: bool(t.checkmark) ? true : undefined,
+  };
+}
+
+const SEARCH_FIELDS = [
+  "name",
+  "purpose",
+  "bookingText",
+  "comment",
+  "accountNumber",
+  "endToEndReference",
+  "mandateReference",
+  "creditorId",
+] as const;
+
+export function matches(t: RawTransaction, match: Match): boolean {
+  if (match.search) {
+    const needle = match.search.toLowerCase();
+    const haystack = SEARCH_FIELDS.map((f) => str(t[f]) ?? "").join("\n").toLowerCase();
+    // IBANs are often written with spaces but stored without.
+    const compactNeedle = needle.replace(/\s+/g, "");
+    if (!haystack.includes(needle) && !haystack.replace(/[ \t]+/g, "").includes(compactNeedle)) {
+      return false;
     }
+  }
+  const amount = Math.abs(num(t.amount) ?? 0);
+  if (match.amountMin !== undefined && amount < match.amountMin) return false;
+  if (match.amountMax !== undefined && amount > match.amountMax) return false;
+  return true;
+}
 
-    const amount = t.amount ?? 0;
-    const absAmount = Math.abs(amount);
-    if (params.amountMin !== undefined && absAmount < params.amountMin) return false;
-    if (params.amountMax !== undefined && absAmount > params.amountMax) return false;
+/** Newest booking date first; MoneyMoney does not document its order. */
+function byDateDesc(a: RawTransaction, b: RawTransaction): number {
+  const da = date(a.bookingDate)?.getTime() ?? 0;
+  const db = date(b.bookingDate)?.getTime() ?? 0;
+  return db - da || (num(b.id) ?? 0) - (num(a.id) ?? 0);
+}
 
-    return true;
+/** Progress reporting and cancellation for scans over several years. */
+export interface ScanHooks {
+  signal?: AbortSignal;
+  onProgress?: (done: number, total: number, window: DayRange) => Promise<void>;
+}
+
+/**
+ * Visit every matching transaction of the range, newest first. Long ranges
+ * are fetched one year at a time to keep each MoneyMoney export small.
+ */
+async function scan(
+  runner: ScriptRunner,
+  filter: Filter,
+  range: DayRange,
+  match: Match,
+  hooks: ScanHooks,
+  visit: (t: RawTransaction) => void,
+): Promise<void> {
+  const windows = splitRange(range);
+  for (const [i, window] of windows.entries()) {
+    hooks.signal?.throwIfAborted();
+    const xml = await runCommand(
+      runner,
+      buildCommand(
+        "export transactions",
+        [
+          ["from account", filter.account],
+          ["from category", filter.category],
+          ["from date", window.from],
+          ["to date", window.to],
+        ],
+        'as "plist"',
+      ),
+    );
+    const raw = dictArray(parsePlist(xml), "transactions");
+    raw.sort(byDateDesc);
+    for (const t of raw) if (matches(t, match)) visit(t);
+    await hooks.onProgress?.(i + 1, windows.length, window);
+  }
+}
+
+// --- Totals -----------------------------------------------------------------
+
+type Sums = { count: number; income: number; expenses: number };
+
+class Totals {
+  private readonly sums = new Map<string, Sums>();
+
+  add(key: string, amount: number): void {
+    const s = this.sums.get(key) ?? { count: 0, income: 0, expenses: 0 };
+    s.count += 1;
+    if (amount >= 0) s.income += amount;
+    else s.expenses += amount;
+    this.sums.set(key, s);
+  }
+
+  entries(): [string, { count: number; income: number; expenses: number; net: number }][] {
+    return [...this.sums].map(([key, s]) => [
+      key,
+      {
+        count: s.count,
+        income: roundCents(s.income),
+        expenses: roundCents(s.expenses),
+        net: roundCents(s.income + s.expenses),
+      },
+    ]);
+  }
+}
+
+function currencyTotals(totals: Totals): z.infer<typeof totalsSchema> {
+  return totals.entries().map(([currency, sums]) => ({ currency, ...sums }));
+}
+
+// --- Tools ------------------------------------------------------------------
+
+export async function listTransactions(
+  runner: ScriptRunner,
+  params: Filter & Match & { limit: number; offset: number },
+  now: Date,
+  hooks: ScanHooks = {},
+): Promise<ListResult> {
+  const range = resolveRange(params, now);
+  const labels = await loadLabels(runner);
+  const totals = new Totals();
+  const page: Transaction[] = [];
+  let index = 0;
+  await scan(runner, params, range, params, hooks, (t) => {
+    totals.add(str(t.currency) ?? "", num(t.amount) ?? 0);
+    if (index >= params.offset && page.length < params.limit) page.push(mapTransaction(t, labels));
+    index += 1;
+  });
+  return {
+    ...range,
+    totalCount: index,
+    offset: params.offset,
+    returned: page.length,
+    hasMore: params.offset + page.length < index,
+    totals: currencyTotals(totals),
+    transactions: page,
+  };
+}
+
+/** Write every matching transaction of the range to a private temp file. */
+export async function exportTransactionsToFile(
+  runner: ScriptRunner,
+  params: Filter,
+  now: Date,
+  hooks: ScanHooks = {},
+): Promise<FileResult> {
+  const range = resolveRange(params, now);
+  const labels = await loadLabels(runner);
+  const totals = new Totals();
+  const all: Transaction[] = [];
+  await scan(runner, params, range, {}, hooks, (t) => {
+    totals.add(str(t.currency) ?? "", num(t.amount) ?? 0);
+    all.push(mapTransaction(t, labels));
+  });
+  const dir = await mkdtemp(join(tmpdir(), "moneymoney-"));
+  const filePath = join(dir, `transactions-${range.from}-to-${range.to}.json`);
+  await writeFile(filePath, JSON.stringify(all), { mode: 0o600 });
+  return { ...range, filePath, totalCount: all.length, totals: currencyTotals(totals) };
+}
+
+export const groupByValues = ["category", "month", "counterparty", "account"] as const;
+export type GroupBy = (typeof groupByValues)[number];
+
+export async function summarizeTransactions(
+  runner: ScriptRunner,
+  params: Filter & Match & { groupBy: GroupBy; limit: number },
+  now: Date,
+  hooks: ScanHooks = {},
+): Promise<SummaryResult> {
+  const range = resolveRange(params, now);
+  const labels = await loadLabels(runner);
+  const totals = new Totals();
+  const groups = new Totals();
+  let count = 0;
+  await scan(runner, params, range, params, hooks, (t) => {
+    const currency = str(t.currency) ?? "";
+    const amount = num(t.amount) ?? 0;
+    const tx = mapTransaction(t, labels);
+    const key =
+      params.groupBy === "month"
+        ? tx.date.slice(0, 7)
+        : params.groupBy === "category"
+          ? (tx.category ?? "(no category)")
+          : params.groupBy === "account"
+            ? (tx.account ?? "(unknown account)")
+            : (tx.name?.trim() || "(no name)");
+    totals.add(currency, amount);
+    // Group per key and currency; \u0000 cannot occur in either.
+    groups.add(`${key}\u0000${currency}`, amount);
+    count += 1;
   });
 
+  const all = groups.entries().map(([id, sums]) => {
+    const [key = "", currency = ""] = id.split("\u0000");
+    return { key, currency, ...sums };
+  });
+  all.sort((a, b) =>
+    params.groupBy === "month"
+      ? a.key.localeCompare(b.key) || a.currency.localeCompare(b.currency)
+      : a.expenses - b.expenses || b.income - a.income,
+  );
   return {
-    transactions: matched.map(mapTransaction),
-    totalScanned: raw.length,
-    matchCount: matched.length,
+    ...range,
+    groupBy: params.groupBy,
+    totalCount: count,
+    totals: currencyTotals(totals),
+    groups: all.slice(0, params.limit),
+    omittedGroups: Math.max(0, all.length - params.limit),
   };
 }

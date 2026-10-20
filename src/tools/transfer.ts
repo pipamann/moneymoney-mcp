@@ -1,65 +1,107 @@
-import { escapeAppleScript, runAppleScript } from "../applescript.js";
+import * as z from "zod";
+import { buildCommand, runCommand, type ScriptRunner } from "../applescript.ts";
+import { daySchema, localDay } from "../dates.ts";
+import { InvalidInputError } from "../errors.ts";
+import { roundCents } from "../money.ts";
 
-export interface BankTransferParams {
-  fromAccount?: string;
-  recipientName?: string;
-  iban?: string;
-  bic?: string;
-  amount?: number;
-  purpose?: string;
-  endToEndReference?: string;
-  purposeCode?: string;
-  instant?: boolean;
-  scheduledDate?: string;
+/** ISO 13616 check: move the first four characters to the end, letters to numbers, mod 97 must be 1. */
+export function isValidIban(iban: string): boolean {
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(iban)) return false;
+  const digits = (iban.slice(4) + iban.slice(0, 4)).replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));
+  let remainder = 0;
+  for (const digit of digits) remainder = (remainder * 10 + Number(digit)) % 97;
+  return remainder === 1;
 }
 
+function hasAtMostTwoDecimals(amount: number): boolean {
+  return Math.abs(Math.round(amount * 100) - amount * 100) < 1e-6;
+}
+
+export const transferInputSchema = z
+  .object({
+    fromAccount: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe("Account to pay from: UUID, IBAN, account number or name (see export_accounts)"),
+    recipientName: z.string().trim().min(1).max(70).optional().describe("Recipient name"),
+    iban: z
+      .string()
+      .transform((s) => s.replace(/\s+/g, "").toUpperCase())
+      .refine(isValidIban, "Not a valid IBAN (checksum or format)")
+      .optional()
+      .describe("Recipient IBAN; spaces are allowed"),
+    bic: z
+      .string()
+      .transform((s) => s.trim().toUpperCase())
+      .refine((s) => /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(s), "Not a valid BIC")
+      .optional()
+      .describe("Recipient BIC; MoneyMoney usually derives it from the IBAN"),
+    amount: z
+      .number()
+      .positive()
+      .max(999_999_999.99)
+      .refine(hasAtMostTwoDecimals, "Amount must have at most two decimals")
+      .transform(roundCents)
+      .optional()
+      .describe("Amount in EUR"),
+    purpose: z.string().trim().min(1).max(140).optional().describe("Remittance text (max. 140 characters)"),
+    endToEndReference: z
+      .string()
+      .trim()
+      .min(1)
+      .max(35)
+      .optional()
+      .describe("SEPA end-to-end reference (max. 35 characters)"),
+    purposeCode: z
+      .string()
+      .trim()
+      .regex(/^[A-Z]{4}$/, "Expected a four-letter SEPA purpose code, e.g. SALA")
+      .optional()
+      .describe("SEPA purpose code"),
+    instant: z.boolean().default(false).describe("Instant transfer (Echtzeitüberweisung)"),
+    scheduledDate: daySchema.optional().describe("Execution date for a future transfer, YYYY-MM-DD"),
+  })
+  .superRefine((value, ctx) => {
+    if (value.instant && value.scheduledDate) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["scheduledDate"],
+        message: "An instant transfer cannot have a scheduled date",
+      });
+    }
+  });
+
+export type TransferParams = z.infer<typeof transferInputSchema>;
+
 /**
- * Build and run a `create bank transfer` AppleScript command.
- * Always opens a pre-filled transfer window for the user to review and confirm.
- * Never sends to outbox automatically.
+ * Open MoneyMoney's transfer window, pre-filled. Deliberately never passes
+ * `into "outbox"`, which would save the transfer without showing it: the
+ * user always reviews the transfer and confirms it with a TAN in MoneyMoney.
  */
-export async function createBankTransfer(params: BankTransferParams): Promise<string> {
-  if (params.instant && params.scheduledDate) {
-    throw new Error("Cannot combine instant transfer with a scheduled date.");
+export async function createBankTransfer(
+  runner: ScriptRunner,
+  params: TransferParams,
+  now: Date,
+): Promise<string> {
+  if (params.scheduledDate && params.scheduledDate < localDay(now)) {
+    throw new InvalidInputError("scheduledDate is in the past.");
   }
-  if (params.amount !== undefined && (!Number.isFinite(params.amount) || params.amount <= 0)) {
-    throw new Error("Amount must be a positive finite number.");
-  }
-
-  const parts: string[] = ["create bank transfer"];
-
-  if (params.fromAccount) {
-    parts.push(`from account "${escapeAppleScript(params.fromAccount)}"`);
-  }
-  if (params.recipientName) {
-    parts.push(`to "${escapeAppleScript(params.recipientName)}"`);
-  }
-  if (params.iban) {
-    parts.push(`iban "${escapeAppleScript(params.iban)}"`);
-  }
-  if (params.bic) {
-    parts.push(`bic "${escapeAppleScript(params.bic)}"`);
-  }
-  if (params.amount !== undefined) {
-    parts.push(`amount ${params.amount}`);
-  }
-  if (params.purpose) {
-    parts.push(`purpose "${escapeAppleScript(params.purpose)}"`);
-  }
-  if (params.endToEndReference) {
-    parts.push(`endtoend reference "${escapeAppleScript(params.endToEndReference)}"`);
-  }
-  if (params.purposeCode) {
-    parts.push(`purpose code "${escapeAppleScript(params.purposeCode)}"`);
-  }
-  if (params.instant) {
-    parts.push(`instrument code "INST"`);
-  }
-  if (params.scheduledDate) {
-    parts.push(`scheduled date "${escapeAppleScript(params.scheduledDate)}"`);
-  }
-
-  const script = `tell application "MoneyMoney" to ${parts.join(" ")}`;
-  await runAppleScript(script);
-  return "Transfer window opened in MoneyMoney. Please review and confirm.";
+  await runCommand(
+    runner,
+    buildCommand("create bank transfer", [
+      ["from account", params.fromAccount],
+      ["to", params.recipientName],
+      ["iban", params.iban],
+      ["bic", params.bic],
+      ["amount", params.amount],
+      ["purpose", params.purpose],
+      ["endtoend reference", params.endToEndReference],
+      ["purpose code", params.purposeCode],
+      ["instrument code", params.instant ? "INST" : undefined],
+      ["scheduled date", params.scheduledDate],
+    ]),
+  );
+  return "Opened a pre-filled transfer in MoneyMoney. Nothing has been sent: the user has to review it there and confirm it with a TAN.";
 }

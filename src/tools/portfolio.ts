@@ -1,66 +1,96 @@
-import { escapeAppleScript, runMoneyMoneyCommand } from "../applescript.js";
-import { formatDate, parsePlist } from "../plist.js";
+import * as z from "zod";
+import { buildCommand, runCommand, type ScriptRunner } from "../applescript.ts";
+import { formatTimestamp } from "../dates.ts";
+import { roundCents } from "../money.ts";
+import { date, dictArray, num, parsePlist, str } from "../plist.ts";
+import { accountNames, loadAccounts } from "./accounts.ts";
 
-interface RawPosition {
-  name?: string;
-  isin?: string;
-  wkn?: string;
-  quantity?: number;
-  amount?: number;
-  currency?: string;
-  price?: number;
-  priceCurrency?: string;
-  purchasePrice?: number;
-  exchangeRate?: number;
-  tradeTimestamp?: string;
-  market?: string;
-  uuid?: string;
+export const positionSchema = z.object({
+  name: z.string(),
+  isin: z.string().optional(),
+  wkn: z.string().optional(),
+  type: z.string().optional(),
+  account: z.string().optional(),
+  quantity: z.number().optional(),
+  quantityCurrency: z
+    .string()
+    .optional()
+    .describe("Set when quantity is a nominal amount in this currency (bonds) rather than a number of units"),
+  price: z.number().optional().describe("Current price per unit"),
+  priceCurrency: z.string().optional(),
+  marketValue: z.number().optional(),
+  currency: z.string().optional().describe("Currency of marketValue"),
+  purchasePrice: z.number().optional().describe("Average purchase price per unit"),
+  purchasePriceCurrency: z.string().optional(),
+  profit: z.number().optional(),
+  profitPercent: z.number().optional(),
+  profitCurrency: z.string().optional(),
+  market: z.string().optional(),
+  priceTime: z.string().optional().describe("Time of the price, local time"),
+});
+
+export const portfolioOutputSchema = z.object({
+  positions: z.array(positionSchema),
+  totals: z
+    .array(z.object({ currency: z.string(), marketValue: z.number() }))
+    .describe("Sum of marketValue per currency"),
+});
+
+export type Position = z.infer<typeof positionSchema>;
+export type PortfolioResult = z.infer<typeof portfolioOutputSchema>;
+
+export function mapPosition(p: Record<string, unknown>, accounts: Map<string, string>): Position {
+  const accountUuid = str(p.accountUuid);
+  // Older MoneyMoney versions spelled the key "tradeTimstamp".
+  const priceTime = date(p.tradeTimestamp) ?? date(p.tradeTimstamp);
+  return {
+    name: str(p.name) ?? "Unknown",
+    isin: str(p.isin),
+    wkn: str(p.securityNumber),
+    type: str(p.type),
+    account: accountUuid ? accounts.get(accountUuid) : undefined,
+    quantity: num(p.quantity),
+    quantityCurrency: str(p.currencyOfQuantity),
+    price: num(p.price),
+    priceCurrency: str(p.currencyOfPrice),
+    marketValue: num(p.amount),
+    currency: str(p.currencyOfAmount),
+    purchasePrice: num(p.purchasePrice),
+    purchasePriceCurrency: str(p.currencyOfPurchasePrice),
+    profit: num(p.absoluteProfit),
+    profitPercent: num(p.relativeProfit),
+    profitCurrency: str(p.currencyOfProfit),
+    market: str(p.market),
+    priceTime: priceTime ? formatTimestamp(priceTime) : undefined,
+  };
 }
 
-export interface PortfolioPosition {
-  name: string;
-  isin: string | undefined;
-  wkn: string | undefined;
-  quantity: number | undefined;
-  marketValue: number | undefined;
-  currency: string | undefined;
-  price: number | undefined;
-  priceCurrency: string | undefined;
-  purchasePrice: number | undefined;
-  tradeDate: string | undefined;
-  market: string | undefined;
-}
+export async function exportPortfolio(
+  runner: ScriptRunner,
+  params: { account?: string; assetClass?: string },
+): Promise<PortfolioResult> {
+  const xml = await runCommand(
+    runner,
+    buildCommand(
+      "export portfolio",
+      [
+        ["from account", params.account],
+        ["from asset class", params.assetClass],
+      ],
+      'as "plist"',
+    ),
+  );
+  const accounts = accountNames(await loadAccounts(runner));
+  const positions = dictArray(parsePlist(xml), "portfolio").map((p) => mapPosition(p, accounts));
 
-export async function exportPortfolio(params: {
-  account?: string;
-  assetClass?: string;
-}): Promise<PortfolioPosition[]> {
-  const parts: string[] = ['export portfolio'];
-
-  if (params.account) {
-    parts.push(`from account "${escapeAppleScript(params.account)}"`);
+  const totals = new Map<string, number>();
+  for (const p of positions) {
+    if (p.marketValue !== undefined && p.currency) {
+      totals.set(p.currency, (totals.get(p.currency) ?? 0) + p.marketValue);
+    }
   }
-  if (params.assetClass) {
-    parts.push(`from asset class "${escapeAppleScript(params.assetClass)}"`);
-  }
-  parts.push('as "plist"');
-
-  const xml = await runMoneyMoneyCommand(parts.join(" "));
-  const raw = parsePlist(xml) as RawPosition[];
-
-  if (!Array.isArray(raw)) return [];
-
-  return raw.map((p) => ({
-    name: p.name ?? "Unknown",
-    isin: p.isin,
-    wkn: p.wkn,
-    quantity: p.quantity,
-    marketValue: p.amount,
-    currency: p.currency,
-    price: p.price,
-    priceCurrency: p.priceCurrency,
-    purchasePrice: p.purchasePrice,
-    tradeDate: formatDate(p.tradeTimestamp),
-    market: p.market,
-  }));
+  return {
+    positions,
+    totals: [...totals].map(([currency, marketValue]) => ({ currency, marketValue: roundCents(marketValue) })),
+  };
 }
