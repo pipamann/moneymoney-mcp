@@ -4,6 +4,7 @@ import { join } from "node:path";
 import * as z from "zod";
 import { buildCommand, runCommand, type ScriptRunner } from "../applescript.ts";
 import { addDays, addYears, type DayRange, daySchema, formatDay, localDay, splitRange } from "../dates.ts";
+import { InvalidInputError } from "../errors.ts";
 import { roundCents } from "../money.ts";
 import { bool, date, dictArray, num, parsePlist, str } from "../plist.ts";
 import { accountNames, loadAccounts } from "./accounts.ts";
@@ -145,7 +146,13 @@ export type RawTransaction = Record<string, unknown>;
 export function resolveRange(filter: Filter, now: Date): DayRange {
   const to = filter.toDate ?? localDay(now);
   // The last 12 months, which is exactly one export window.
-  return { from: filter.fromDate ?? addDays(addYears(to, -1), 1), to };
+  const from = filter.fromDate ?? addDays(addYears(to, -1), 1);
+  if (from > to) {
+    throw new InvalidInputError(
+      `fromDate ${from} is after toDate ${to}. toDate defaults to today; pass it to look at scheduled transactions.`,
+    );
+  }
+  return { from, to };
 }
 
 interface Labels {

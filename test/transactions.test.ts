@@ -34,6 +34,10 @@ describe("resolveRange", () => {
     assert.deepEqual(resolveRange({}, NOW), { from: "2025-10-21", to: "2026-10-20" });
     assert.deepEqual(resolveRange({ toDate: "2025-12-31" }, NOW), { from: "2025-01-01", to: "2025-12-31" });
   });
+
+  it("explains a future fromDate instead of returning nothing", () => {
+    assert.throws(() => resolveRange({ fromDate: "2026-11-01" }, NOW), /toDate defaults to today/);
+  });
 });
 
 describe("listTransactions", () => {

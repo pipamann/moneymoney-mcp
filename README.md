@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![macOS only](https://img.shields.io/badge/platform-macOS-lightgrey?logo=apple)](https://moneymoney.app/)
 
-Lass deinen KI-Assistenten deine Finanzen aus [MoneyMoney](https://moneymoney.app/) auswerten: Kontostände, Umsätze, Kategorien, Budgets und Depot, per natürlicher Sprache. Der Server liest nur. Überweisungen vorbereiten lässt sich optional einschalten, abschicken kannst nur du selbst, mit TAN in MoneyMoney.
+Lass deinen KI-Assistenten deine Finanzen aus [MoneyMoney](https://moneymoney.app/) auswerten: Kontostände, Umsätze, Kategorien, Budgets und Depot, per natürlicher Sprache. Der Server liest standardmäßig nur. Optional kann er Überweisungen vorbereiten; abschicken kannst nur du selbst, mit TAN in MoneyMoney.
 
 > **Inoffizielles Community-Projekt**, nicht von der [MRH applications GmbH](https://moneymoney.app/impressum/) entwickelt oder unterstützt. MoneyMoney ist eine eingetragene Marke der MRH applications GmbH.
 
@@ -15,7 +15,7 @@ Lass deinen KI-Assistenten deine Finanzen aus [MoneyMoney](https://moneymoney.ap
 | Du fragst | Was passiert |
 |-----------|-------------|
 | *„Zeig mir meine Kontostände"* | Listet alle Konten mit Saldo und Summe je Währung |
-| *„Wie viel habe ich im März für Lebensmittel ausgegeben?"* | Summiert alle passenden Umsätze auf dem Mac, nicht nur die ersten 100 |
+| *„Wie viel habe ich im März für Lebensmittel ausgegeben?"* | Summiert alle passenden Umsätze direkt auf deinem Mac |
 | *„Erstelle eine Übersicht meiner Ausgaben nach Kategorie für Q1"* | Gruppiert Einnahmen und Ausgaben nach Kategorie, Monat, Empfänger oder Konto |
 | *„Wurde die Rechnung 4711 bezahlt?"* | Durchsucht Verwendungszweck, Empfänger, IBAN und SEPA-Referenzen |
 | *„Wie steht mein Depot?"* | Zeigt Positionen mit Kurs, Wert und Gewinn |
