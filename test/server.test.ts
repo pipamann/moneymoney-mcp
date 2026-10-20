@@ -1,17 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { AppleScriptError } from "../src/errors.ts";
-import { createServer, type ServerOptions } from "../src/server.ts";
-import { fakeMoneyMoney, tx } from "./helpers.ts";
-
-async function connect(options: ServerOptions): Promise<Client> {
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  await createServer(options).connect(serverTransport);
-  const client = new Client({ name: "test", version: "0" });
-  await client.connect(clientTransport);
-  return client;
-}
+import { connect, fakeMoneyMoney, tx } from "./helpers.ts";
 
 const now = () => new Date("2026-10-20T10:00:00Z");
 

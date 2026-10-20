@@ -1,7 +1,18 @@
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { build, type PlistValue } from "plist";
 import type { ScriptRunner } from "../src/applescript.ts";
+import { createServer, type ServerOptions } from "../src/server.ts";
 
 const xml = (value: unknown): string => build(value as PlistValue);
+
+/** A client talking to a fresh server in memory. */
+export async function connect(options: ServerOptions): Promise<Client> {
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await createServer(options).connect(serverTransport);
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(clientTransport);
+  return client;
+}
 
 /** Noon UTC, the way MoneyMoney encodes booking dates. */
 export function day(value: string): Date {
