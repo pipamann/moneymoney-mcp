@@ -1,0 +1,59 @@
+{
+  "manifest_version": "0.3",
+  "name": "moneymoney-mcp",
+  "display_name": "MoneyMoney MCP",
+  "version": "0.4.0",
+  "description": "Ask about your balances, transactions, budgets and portfolio in MoneyMoney, the macOS banking app. Read-only unless you allow preparing transfers in the settings.",
+  "long_description": "Ask Claude about your finances in [MoneyMoney](https://moneymoney.app/): balances, transactions, categories, budgets and portfolio. The server runs on your Mac and talks to MoneyMoney directly, so MoneyMoney has to be running and unlocked. On first use macOS asks whether Claude may control MoneyMoney; allow it.\n\n**Read-only by default.** With *Allow preparing transfers* switched on in the settings, Claude can also open a pre-filled transfer in MoneyMoney. Nothing is sent until you check it there and confirm it with a TAN.\n\nTool results become part of the chat and are sent to the model like everything else you share.\n\nUnofficial community project, not developed or endorsed by MRH applications GmbH. MoneyMoney is a registered trademark of MRH applications GmbH.",
+  "author": {
+    "name": "Leon Heuser"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pipamann/moneymoney-mcp"
+  },
+  "homepage": "https://github.com/pipamann/moneymoney-mcp",
+  "documentation": "https://github.com/pipamann/moneymoney-mcp#readme",
+  "support": "https://github.com/pipamann/moneymoney-mcp/issues",
+  "server": {
+    "type": "node",
+    "entry_point": "dist/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/dist/index.js"],
+      "env": {
+        "MONEYMONEY_ENABLE_TRANSFERS": "${user_config.enable_transfers}"
+      }
+    }
+  },
+  "user_config": {
+    "enable_transfers": {
+      "type": "boolean",
+      "title": "Allow preparing transfers",
+      "description": "Adds the create_bank_transfer tool: Claude can open a pre-filled transfer in MoneyMoney. Nothing is sent until you check it there and confirm it with a TAN. Leave it off to keep the extension read-only.",
+      "default": false,
+      "required": false
+    }
+  },
+  "tools": [
+    { "name": "export_accounts", "description": "Accounts with type, balance and currency, plus the total per currency" },
+    { "name": "export_categories", "description": "Categories as a tree, with budgets" },
+    { "name": "export_transactions", "description": "Transactions, newest first, with totals for the whole range" },
+    { "name": "search_transactions", "description": "Find transactions by text or amount, e.g. to check whether an invoice was paid" },
+    { "name": "summarize_transactions", "description": "Income, expenses and net per category, month, counterparty or account" },
+    { "name": "export_transactions_to_file", "description": "Write all transactions of a range to a private JSON file" },
+    { "name": "export_portfolio", "description": "Securities positions with price, value and profit" },
+    {
+      "name": "create_bank_transfer",
+      "description": "Only with \"Allow preparing transfers\" on: opens a pre-filled transfer in MoneyMoney for you to confirm with a TAN"
+    }
+  ],
+  "keywords": ["moneymoney", "banking", "finance", "budget", "macos"],
+  "license": "MIT",
+  "compatibility": {
+    "platforms": ["darwin"],
+    "runtimes": {
+      "node": ">=20"
+    }
+  }
+}

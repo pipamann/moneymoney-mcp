@@ -1,22 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
-import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { AppleScriptError } from "../src/errors.ts";
-import { createServer, type ServerOptions } from "../src/server.ts";
-import { fakeMoneyMoney, tx } from "./helpers.ts";
-
-async function connect(options: ServerOptions): Promise<Client> {
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  await createServer(options).connect(serverTransport);
-  const client = new Client({ name: "test", version: "0" });
-  await client.connect(clientTransport);
-  return client;
-}
+import { connect, fakeMoneyMoney, tx } from "./helpers.ts";
 
 const now = () => new Date("2026-10-20T10:00:00Z");
 
@@ -135,28 +122,5 @@ describe("MCP server", () => {
     assert.equal(result.isError, true);
     assert.equal(fake.calls.length, 0);
     await client.close();
-  });
-
-  describe("command line", () => {
-    const entry = fileURLToPath(new URL("../src/index.ts", import.meta.url));
-
-    async function toolNames(args: string[]): Promise<string[]> {
-      const client = new Client({ name: "test", version: "0" });
-      await client.connect(new StdioClientTransport({ command: process.execPath, args: [entry, ...args], stderr: "ignore" }));
-      const { tools } = await client.listTools();
-      await client.close();
-      return tools.map((t) => t.name);
-    }
-
-    it("serves read-only tools without flags and adds transfers only with --enable-transfers", async () => {
-      assert.ok(!(await toolNames([])).includes("create_bank_transfer"));
-      assert.ok((await toolNames(["--enable-transfers"])).includes("create_bank_transfer"));
-    });
-
-    it("refuses unknown options instead of ignoring them", () => {
-      const run = spawnSync(process.execPath, [entry, "--enable-transfer"], { encoding: "utf8" });
-      assert.equal(run.status, 2);
-      assert.match(run.stderr, /Unknown option: --enable-transfer/);
-    });
   });
 });

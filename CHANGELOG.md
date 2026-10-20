@@ -13,7 +13,7 @@ Auf npm war bisher nur 0.1.0 veröffentlicht. 0.2.0 und 0.3.0 gab es nur auf Git
 - IBANs waren nur in vier Stellen in der Mitte maskiert. Jetzt bleiben nur Ländercode und die letzten vier Stellen sichtbar.
 
 **Geändert**
-- Standardmäßig nur lesend: `create_bank_transfer` gibt es nur noch mit `--enable-transfers`. Eingaben werden vorher geprüft (IBAN-Prüfsumme, Cent-Beträge, SEPA-Längen).
+- Standardmäßig nur lesend: `create_bank_transfer` gibt es nur noch mit `--enable-transfers` oder `MONEYMONEY_ENABLE_TRANSFERS=true`. Eingaben werden vorher geprüft (IBAN-Prüfsumme, Cent-Beträge, SEPA-Längen).
 - Alle Werte gehen als Argumente an AppleScript statt in den Skripttext.
 - Umsätze enthalten Kategorie- und Kontonamen statt UUIDs, sind nach Datum sortiert (neueste zuerst) und bringen Summen für den ganzen Zeitraum mit. `limit` (Standard 100) und `offset` zum Blättern.
 - `toFile` ist jetzt das eigene Tool `export_transactions_to_file`. Die Datei ist nur für den eigenen Benutzer lesbar.
@@ -21,6 +21,7 @@ Auf npm war bisher nur 0.1.0 veröffentlicht. 0.2.0 und 0.3.0 gab es nur auf Git
 - Umstieg auf das MCP-SDK v2 (Spezifikation 2026-07-28, ältere Clients funktionieren weiter), strukturierte Ausgaben mit Schema, Node.js 20 oder neuer.
 
 **Neu**
+- Claude-Desktop-Erweiterung `moneymoney-mcp.mcpb`: Installation per Doppelklick, ohne Node.js. Überweisungen lassen sich in den Einstellungen der Erweiterung einschalten, standardmäßig ist sie nur lesend.
 - `summarize_transactions`: Einnahmen, Ausgaben und Saldo je Kategorie, Monat, Empfänger oder Konto.
 - `search_transactions` (aus 0.3.0) durchsucht zusätzlich Notizen, Mandatsreferenz und Gläubiger-ID und findet IBANs auch mit Leerzeichen.
 - Budgets in `export_categories`, Fortschrittsmeldungen bei langen Abfragen, Tests.
