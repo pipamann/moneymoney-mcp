@@ -63,6 +63,24 @@ describe("MCP server", () => {
     await client.close();
   });
 
+  it("sends one progress notification per year when the client asks for progress", async () => {
+    const client = await connect({ runner: fakeMoneyMoney().runner, now });
+    const updates: { progress: number; total?: number }[] = [];
+    await client.callTool(
+      { name: "summarize_transactions", arguments: { fromDate: "2024-01-01", groupBy: "month" } },
+      { onprogress: (update) => void updates.push(update) },
+    );
+    assert.deepEqual(
+      updates.map((u) => [u.progress, u.total]),
+      [
+        [1, 3],
+        [2, 3],
+        [3, 3],
+      ],
+    );
+    await client.close();
+  });
+
   it("reports invalid arguments and MoneyMoney errors as tool errors the model can read", async () => {
     const client = await connect({ runner: fakeMoneyMoney().runner, now });
     const invalid = await client.callTool({ name: "search_transactions", arguments: { fromDate: "2026-02-30", search: "x1" } });
