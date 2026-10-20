@@ -17,7 +17,7 @@ Auf npm war bisher nur 0.1.0 veröffentlicht. 0.2.0 und 0.3.0 gab es nur auf Git
 - Alle Werte gehen als Argumente an AppleScript statt in den Skripttext.
 - Umsätze enthalten Kategorie- und Kontonamen statt UUIDs, sind nach Datum sortiert (neueste zuerst) und bringen Summen für den ganzen Zeitraum mit. `limit` (Standard 100) und `offset` zum Blättern.
 - `toFile` ist jetzt das eigene Tool `export_transactions_to_file`. Die Datei ist nur für den eigenen Benutzer lesbar.
-- Konten zeigen Typ, Gruppe, alle Salden bei Fremdwährungskonten und die Summe je Währung.
+- Konten zeigen Typ, Gruppe, alle Salden bei Fremdwährungskonten und die Summe je Währung. Konten mit gleichem Namen (z. B. zwei „Girokonto") bekommen in Umsätzen und Auswertungen die maskierte Kontonummer dazu.
 - Umstieg auf das MCP-SDK v2 (Spezifikation 2026-07-28, ältere Clients funktionieren weiter), strukturierte Ausgaben mit Schema, Node.js 20 oder neuer.
 
 **Neu**

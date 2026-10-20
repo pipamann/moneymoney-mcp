@@ -40,7 +40,7 @@ export const transferInputSchema = z
       .describe("Recipient BIC; MoneyMoney usually derives it from the IBAN"),
     amount: z
       .number()
-      .positive()
+      .min(0.01, "Amount must be at least 0.01")
       .max(999_999_999.99)
       .refine(hasAtMostTwoDecimals, "Amount must have at most two decimals")
       .transform(roundCents)
@@ -84,6 +84,7 @@ export async function createBankTransfer(
   runner: ScriptRunner,
   params: TransferParams,
   now: Date,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (params.scheduledDate && params.scheduledDate < localDay(now)) {
     throw new InvalidInputError("scheduledDate is in the past.");
@@ -102,6 +103,7 @@ export async function createBankTransfer(
       ["instrument code", params.instant ? "INST" : undefined],
       ["scheduled date", params.scheduledDate],
     ]),
+    signal,
   );
   return "Opened a pre-filled transfer in MoneyMoney. Nothing has been sent: the user has to review it there and confirm it with a TAN.";
 }

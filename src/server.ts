@@ -234,9 +234,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
         inputSchema: transferInputSchema,
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       },
-      async (params) => {
+      async (params, ctx) => {
         try {
-          const message = await createBankTransfer(runner, params, now());
+          const message = await createBankTransfer(runner, params, now(), ctx.mcpReq.signal);
           return { content: [{ type: "text", text: message }] };
         } catch (e) {
           return errorResult(e);

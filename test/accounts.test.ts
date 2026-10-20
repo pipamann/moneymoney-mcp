@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { exportAccounts, maskAccountNumber } from "../src/tools/accounts.ts";
+import { accountNames, exportAccounts, maskAccountNumber } from "../src/tools/accounts.ts";
 import { buildCategoryTree, categoryPaths } from "../src/tools/categories.ts";
 import { CATEGORIES, fakeMoneyMoney } from "./helpers.ts";
 
@@ -16,8 +16,10 @@ describe("maskAccountNumber", () => {
     assert.equal(maskAccountNumber("max@example.com"), "****.com");
   });
 
-  it("leaves labels without digits readable", () => {
+  it("leaves labels readable but always masks numbers", () => {
     assert.equal(maskAccountNumber("Bargeld"), "Bargeld");
+    assert.equal(maskAccountNumber("Konto 2"), "Konto 2");
+    assert.equal(maskAccountNumber("123"), "***");
     assert.equal(maskAccountNumber(undefined), undefined);
   });
 });
@@ -49,6 +51,18 @@ describe("exportAccounts", () => {
     const { runner } = fakeMoneyMoney();
     const result = await exportAccounts(runner, { includeSensitive: true });
     assert.equal(result.accounts[0]!.accountNumber, "DE89370400440532013000");
+  });
+});
+
+describe("accountNames", () => {
+  it("adds the masked number when several accounts share a name", () => {
+    const labels = accountNames([
+      { uuid: "x-1", name: "Girokonto", accountNumber: "DE89370400440532013000" },
+      { uuid: "x-2", name: "Girokonto", accountNumber: "1234567890" },
+      { uuid: "x-3", name: "Tagesgeld", accountNumber: "DE02120300000000202051" },
+      { uuid: "g-9", name: "Girokonto", group: true },
+    ]);
+    assert.deepEqual([...labels.values()], ["Girokonto (DE****3000)", "Girokonto (****7890)", "Tagesgeld"]);
   });
 });
 

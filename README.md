@@ -181,7 +181,7 @@ Zeiträume über mehrere Jahre funktionieren. Der Server holt sie jahresweise ab
 
 - **Nur lesend, solange du nichts anderes einschaltest.** Das Überweisungs-Tool gibt es nur mit `--enable-transfers`, und auch dann schickt es nichts ab.
 - **Deine Daten gehen an deinen KI-Anbieter.** Der Server selbst baut keine Netzwerkverbindung auf. Was ein Tool zurückgibt, landet aber im Chat und damit beim Anbieter des Modells (z. B. Anthropic, OpenAI, Google), außer du nutzt ein lokales Modell. Frag nur nach dem, was du teilen möchtest.
-- **IBANs und Kontonummern sind maskiert.** Sichtbar bleiben Ländercode und die letzten vier Stellen. Das Modell kann die vollständigen Nummern mit `includeSensitive` anfordern; dein Client zeigt dir solche Aufrufe an.
+- **Deine Kontonummern sind maskiert.** In der Kontenliste bleiben nur Ländercode und die letzten vier Stellen sichtbar. Die vollen Nummern gibt es nur mit `includeSensitive`; solche Aufrufe zeigt dir dein Client an. Die IBAN der Gegenseite gibt der Server nicht aus. Umsatztexte wie der Verwendungszweck kommen aber so, wie sie in MoneyMoney stehen, und können Namen, Adressen oder auch eine IBAN enthalten.
 - **Umsatztexte stammen von Fremden.** Jeder, der dir Geld überweist, bestimmt den Verwendungszweck und könnte dort Anweisungen an KI-Assistenten verstecken. Der Server weist das Modell an, solche Texte nur als Daten zu behandeln. Prüfe trotzdem jede vorgeschlagene Überweisung selbst.
 - **Keine Code-Einschleusung.** Alle Werte (Kontonamen, Suchtexte, IBANs) gehen als Argumente an AppleScript und nie als Teil des Skripts.
 - **Export-Dateien** liegen in einem eigenen temporären Ordner, den nur dein Benutzer lesen kann. macOS räumt ihn nach einigen Tagen auf.

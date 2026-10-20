@@ -45,6 +45,14 @@ describe("buildCommand", () => {
   });
 });
 
+describe("runAppleScript cancellation", () => {
+  it("does not start a command whose request was already cancelled", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(runAppleScript("on run argv\nreturn 1\nend run", [], controller.signal), { code: "CANCELLED" });
+  });
+});
+
 describe("runAppleScript", { skip: process.platform !== "darwin" && "needs macOS" }, () => {
   it("hands arguments to the script unchanged", async () => {
     const script = 'on run argv\nset AppleScript\'s text item delimiters to "|"\nreturn argv as text\nend run';

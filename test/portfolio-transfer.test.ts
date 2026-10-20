@@ -53,6 +53,8 @@ describe("transferInputSchema", () => {
     assert.equal(transferInputSchema.safeParse({ amount: 10.005 }).success, false);
     assert.equal(transferInputSchema.parse({ amount: 0.1 + 0.2 }).amount, 0.3);
     assert.equal(transferInputSchema.safeParse({ amount: 0 }).success, false);
+    assert.equal(transferInputSchema.safeParse({ amount: 1e-9 }).success, false, "would round to 0");
+    assert.equal(transferInputSchema.parse({ amount: 0.01 }).amount, 0.01);
     assert.equal(transferInputSchema.safeParse({ instant: true, scheduledDate: "2030-01-01" }).success, false);
     assert.equal(transferInputSchema.safeParse({ purpose: "x".repeat(141) }).success, false);
   });
@@ -79,6 +81,13 @@ describe("createBankTransfer", () => {
     );
     assert.deepEqual(args, ['Max " & (do shell script "id") & "', "DE89370400440532013000", "Rechnung 4711", "INST"]);
     assert.doesNotMatch(script, /outbox|into/);
+  });
+
+  it("hands the request's cancel signal to the runner", async () => {
+    const { runner, calls } = fakeMoneyMoney();
+    const controller = new AbortController();
+    await createBankTransfer(runner, transferInputSchema.parse({ amount: 5 }), now, controller.signal);
+    assert.equal(calls[0]!.signal, controller.signal);
   });
 
   it("refuses a scheduled date in the past", async () => {

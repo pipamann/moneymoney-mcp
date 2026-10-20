@@ -4,7 +4,7 @@ import { join } from "node:path";
 import * as z from "zod";
 import { buildCommand, runCommand, type ScriptRunner } from "../applescript.ts";
 import { addDays, addYears, type DayRange, daySchema, daysIn, formatDay, localDay, windowEndingOn } from "../dates.ts";
-import { InvalidInputError } from "../errors.ts";
+import { InvalidInputError, ResultTooLargeError, TimeoutError } from "../errors.ts";
 import { roundCents } from "../money.ts";
 import { bool, date, dictArray, num, parsePlist, str } from "../plist.ts";
 import { accountNames, loadAccounts } from "./accounts.ts";
@@ -160,9 +160,10 @@ interface Labels {
   categories: Map<string, string>;
 }
 
-async function loadLabels(runner: ScriptRunner): Promise<Labels> {
-  const accounts = accountNames(await loadAccounts(runner));
-  const categories = categoryPaths(await loadCategories(runner));
+async function loadLabels(runner: ScriptRunner, signal: AbortSignal | undefined): Promise<Labels> {
+  signal?.throwIfAborted();
+  const accounts = accountNames(await loadAccounts(runner, signal));
+  const categories = categoryPaths(await loadCategories(runner, signal));
   return { accounts, categories };
 }
 
@@ -258,20 +259,31 @@ async function scan(
   let years = 1;
   for (;;) {
     hooks.signal?.throwIfAborted();
-    const xml = await runCommand(
-      runner,
-      buildCommand(
-        "export transactions",
-        [
-          ["from account", filter.account],
-          ["from category", filter.category],
-          ["from date", window.from],
-          ["to date", window.to],
-        ],
-        'as "plist"',
-      ),
-      hooks.signal,
-    );
+    let xml: string;
+    try {
+      xml = await runCommand(
+        runner,
+        buildCommand(
+          "export transactions",
+          [
+            ["from account", filter.account],
+            ["from category", filter.category],
+            ["from date", window.from],
+            ["to date", window.to],
+          ],
+          'as "plist"',
+        ),
+        hooks.signal,
+      );
+    } catch (e) {
+      // A window enlarged after empty years can still meet dense older data: retry one year.
+      if (years > 1 && (e instanceof ResultTooLargeError || e instanceof TimeoutError)) {
+        years = 1;
+        window = windowEndingOn(window.to, 1, range.from);
+        continue;
+      }
+      throw e;
+    }
     const raw = dictArray(parsePlist(xml), "transactions");
     raw.sort(byDateDesc);
     for (const t of raw) if (matches(t, match)) visit(t);
@@ -325,7 +337,7 @@ export async function listTransactions(
 ): Promise<ListResult> {
   const today = localDay(now);
   const range = resolveRange(params, today);
-  const labels = await loadLabels(runner);
+  const labels = await loadLabels(runner, hooks.signal);
   const totals = new Totals();
   const page: Transaction[] = [];
   let index = 0;
@@ -354,7 +366,7 @@ export async function exportTransactionsToFile(
 ): Promise<FileResult> {
   const today = localDay(now);
   const range = resolveRange(params, today);
-  const labels = await loadLabels(runner);
+  const labels = await loadLabels(runner, hooks.signal);
   const totals = new Totals();
   const all: Transaction[] = [];
   await scan(runner, params, range, today, {}, hooks, (t) => {
@@ -378,7 +390,7 @@ export async function summarizeTransactions(
 ): Promise<SummaryResult> {
   const today = localDay(now);
   const range = resolveRange(params, today);
-  const labels = await loadLabels(runner);
+  const labels = await loadLabels(runner, hooks.signal);
   const totals = new Totals();
   const groups = new Totals();
   let count = 0;

@@ -140,6 +140,11 @@ export const runAppleScript: ScriptRunner = (script, args, signal) =>
   enqueue(
     () =>
       new Promise<string>((resolve, reject) => {
+        // A request cancelled while it waited in the queue must not run at all.
+        if (signal?.aborted) {
+          reject(new CancelledError());
+          return;
+        }
         execFile(
           OSASCRIPT,
           ["-e", script, "--", ...args],

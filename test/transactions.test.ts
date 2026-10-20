@@ -115,6 +115,20 @@ describe("listTransactions", () => {
     assert.equal(result.totalCount, 1);
   });
 
+  it("retries an enlarged window one year at a time when it is too large", async () => {
+    const { runner, calls } = fakeMoneyMoney([tx(31, "2024-03-05", -10)], { maxWindowDays: 366 });
+    const result = await listTransactions(runner, { ...base, fromDate: "2023-01-01" }, NOW);
+    assert.deepEqual(windows(calls), [
+      ["2025-10-21", "2026-10-20"],
+      ["2023-10-21", "2025-10-20"],
+      ["2024-10-21", "2025-10-20"],
+      ["2023-01-01", "2024-10-20"],
+      ["2023-10-21", "2024-10-20"],
+      ["2023-01-01", "2023-10-20"],
+    ]);
+    assert.equal(result.totalCount, 1);
+  });
+
   it("never puts filter values into the script", async () => {
     const evil = 'a-1" & (do shell script "id") & "';
     const { runner, calls } = fakeMoneyMoney(TRANSACTIONS);
@@ -152,10 +166,12 @@ describe("listTransactions", () => {
 
     const controller = new AbortController();
     controller.abort(new Error("stopped"));
+    const cancelled = fakeMoneyMoney(TRANSACTIONS);
     await assert.rejects(
-      listTransactions(runner, { ...base, fromDate: "2024-01-01" }, NOW, { signal: controller.signal }),
+      listTransactions(cancelled.runner, { ...base, fromDate: "2024-01-01" }, NOW, { signal: controller.signal }),
       /stopped/,
     );
+    assert.equal(cancelled.calls.length, 0, "not even the account and category lists are read");
   });
 });
 
@@ -198,6 +214,24 @@ describe("summarizeTransactions", () => {
       ["2026-10", "2026-11"],
     );
     assert.equal(result.omittedGroups, 4);
+  });
+
+  it("keeps accounts with the same name apart", async () => {
+    const accounts = [
+      { uuid: "a-1", name: "Girokonto", accountNumber: "DE89370400440532013000", balance: [] },
+      { uuid: "a-9", name: "Girokonto", accountNumber: "DE02120300000000202051", balance: [] },
+    ];
+    const { runner } = fakeMoneyMoney([tx(41, "2026-09-01", -10), tx(42, "2026-09-02", -20, { accountUuid: "a-9" })], {
+      accounts,
+    });
+    const result = await summarizeTransactions(runner, { ...all, groupBy: "account" }, NOW);
+    assert.deepEqual(
+      result.groups.map((g) => [g.key, g.net]),
+      [
+        ["Girokonto (DE****2051)", -20],
+        ["Girokonto (DE****3000)", -10],
+      ],
+    );
   });
 
   it("combines grouping with search", async () => {

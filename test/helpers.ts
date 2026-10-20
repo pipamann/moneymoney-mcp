@@ -1,6 +1,7 @@
 import { build, type PlistValue } from "plist";
 import type { ScriptRunner } from "../src/applescript.ts";
-import { AppleScriptError } from "../src/errors.ts";
+import { daysIn } from "../src/dates.ts";
+import { AppleScriptError, ResultTooLargeError } from "../src/errors.ts";
 
 const xml = (value: unknown): string => build(value as PlistValue);
 
@@ -133,23 +134,30 @@ export const POSITIONS = [
 
 export interface FakeMoneyMoney {
   runner: ScriptRunner;
-  calls: { script: string; args: readonly string[] }[];
+  calls: { script: string; args: readonly string[]; signal?: AbortSignal }[];
+}
+
+export interface FakeOptions {
+  fail?: Error;
+  accounts?: object[];
+  /** Answer exports longer than this many days with RESULT_TOO_LARGE. */
+  maxWindowDays?: number;
 }
 
 /**
  * A stand-in for osascript + MoneyMoney. It answers export commands from
  * the fixtures, applying the date and account filters MoneyMoney applies.
  */
-export function fakeMoneyMoney(transactions: RawTx[] = [], options: { fail?: Error } = {}): FakeMoneyMoney {
+export function fakeMoneyMoney(transactions: RawTx[] = [], options: FakeOptions = {}): FakeMoneyMoney {
   const calls: FakeMoneyMoney["calls"] = [];
-  const runner: ScriptRunner = async (script, args) => {
-    calls.push({ script, args });
+  const runner: ScriptRunner = async (script, args, signal) => {
+    calls.push({ script, args, signal });
     if (options.fail) throw options.fail;
     const value = (keyword: string): string | undefined => {
       const match = new RegExp(`${keyword} \\(item (\\d+) of argv\\)`).exec(script);
       return match ? args[Number(match[1]) - 1] : undefined;
     };
-    if (script.includes("export accounts")) return xml(ACCOUNTS);
+    if (script.includes("export accounts")) return xml(options.accounts ?? ACCOUNTS);
     if (script.includes("export categories")) return xml(CATEGORIES);
     // Like MoneyMoney: these exports fail without `as` and, for transactions, `from date`.
     const missing = () => new AppleScriptError("Some parameter is missing for export transactions.");
@@ -161,6 +169,9 @@ export function fakeMoneyMoney(transactions: RawTx[] = [], options: { fail?: Err
       const from = value("from date");
       if (from === undefined || !script.includes('as "plist"')) throw missing();
       const to = value("to date") ?? "9999-12-31";
+      if (options.maxWindowDays !== undefined && daysIn({ from, to }) > options.maxWindowDays) {
+        throw new ResultTooLargeError();
+      }
       const account = value("from account");
       const list = transactions.filter((t) => {
         const d = t.bookingDate.toISOString().slice(0, 10);

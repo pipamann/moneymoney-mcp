@@ -29,8 +29,8 @@ export const categoriesOutputSchema = z.object({ categories: z.array(categorySch
 export type CategoriesResult = z.infer<typeof categoriesOutputSchema>;
 export type RawCategory = Record<string, unknown>;
 
-export async function loadCategories(runner: ScriptRunner): Promise<RawCategory[]> {
-  const xml = await runCommand(runner, buildCommand("export categories"));
+export async function loadCategories(runner: ScriptRunner, signal?: AbortSignal): Promise<RawCategory[]> {
+  const xml = await runCommand(runner, buildCommand("export categories"), signal);
   return topArray(parsePlist(xml));
 }
 

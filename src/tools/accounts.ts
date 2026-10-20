@@ -36,21 +36,22 @@ export type Account = z.infer<typeof accountSchema>;
 export type AccountsResult = z.infer<typeof accountsOutputSchema>;
 export type RawAccount = Record<string, unknown>;
 
-export async function loadAccounts(runner: ScriptRunner): Promise<RawAccount[]> {
-  const xml = await runCommand(runner, buildCommand("export accounts"));
+export async function loadAccounts(runner: ScriptRunner, signal?: AbortSignal): Promise<RawAccount[]> {
+  const xml = await runCommand(runner, buildCommand("export accounts"), signal);
   return topArray(parsePlist(xml));
 }
 
 /**
  * Mask an account identifier down to its last four characters (plus the
- * country code of an IBAN). Labels without digits, such as "Bargeld",
- * are not identifiers and stay readable.
+ * country code of an IBAN). Labels such as "Bargeld" or "Konto 2" are not
+ * identifiers and stay readable; numbers are always masked.
  */
 export function maskAccountNumber(value: string | undefined): string | undefined {
   if (!value) return undefined;
   const compact = value.replace(/\s+/g, "");
   const digits = compact.replace(/\D/g, "").length;
-  if (digits < 4 && !compact.includes("@")) return value;
+  const numeric = /^[\d\-/.]+$/.test(compact);
+  if (!numeric && digits < 4 && !compact.includes("@")) return value;
   if (compact.length <= 4) return "*".repeat(compact.length);
   const keep = /^[A-Z]{2}\d{2}/.test(compact) ? 2 : 0;
   return `${compact.slice(0, keep)}****${compact.slice(-4)}`;
@@ -113,15 +114,34 @@ export function mapAccounts(raw: RawAccount[], includeSensitive: boolean): Accou
   };
 }
 
-/** uuid -> account name, for labelling transactions and positions. */
+/**
+ * uuid -> account label for transactions and positions. Accounts that share
+ * a name (two "Girokonto" at different banks) get their masked account
+ * number added, so they stay apart in summaries.
+ */
 export function accountNames(raw: RawAccount[]): Map<string, string> {
-  const names = new Map<string, string>();
-  for (const item of raw) {
+  const accounts = raw.flatMap((item) => {
     const uuid = str(item.uuid);
     const name = str(item.name);
-    if (uuid && name && !bool(item.group)) names.set(uuid, name);
+    if (!uuid || !name || bool(item.group)) return [];
+    const number = maskAccountNumber(str(item.accountNumber));
+    return [{ uuid, name, withNumber: number ? `${name} (${number})` : undefined }];
+  });
+  const counts = new Map<string, number>();
+  const count = (key: string | undefined) => {
+    if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
+  };
+  for (const a of accounts) {
+    count(a.name);
+    count(a.withNumber);
   }
-  return names;
+  const labels = new Map<string, string>();
+  for (const a of accounts) {
+    if (counts.get(a.name) === 1) labels.set(a.uuid, a.name);
+    else if (a.withNumber && counts.get(a.withNumber) === 1) labels.set(a.uuid, a.withNumber);
+    else labels.set(a.uuid, `${a.name} (${a.uuid})`);
+  }
+  return labels;
 }
 
 export async function exportAccounts(
