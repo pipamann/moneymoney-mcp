@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as z from "zod";
 import { buildCommand, runCommand, type ScriptRunner } from "../applescript.ts";
-import { addDays, addYears, type DayRange, daySchema, formatDay, localDay, splitRange } from "../dates.ts";
+import { addDays, addYears, type DayRange, daySchema, daysIn, formatDay, localDay, windowEndingOn } from "../dates.ts";
 import { InvalidInputError } from "../errors.ts";
 import { roundCents } from "../money.ts";
 import { bool, date, dictArray, num, parsePlist, str } from "../plist.ts";
@@ -143,10 +143,10 @@ export type RawTransaction = Record<string, unknown>;
 
 // --- Fetching ---------------------------------------------------------------
 
-export function resolveRange(filter: Filter, now: Date): DayRange {
-  const to = filter.toDate ?? localDay(now);
-  // The last 12 months, which is exactly one export window.
-  const from = filter.fromDate ?? addDays(addYears(to, -1), 1);
+export function resolveRange(filter: Filter, today: string): DayRange {
+  const to = filter.toDate ?? today;
+  // The 12 months up to today (or up to toDate if that is earlier): exactly one export window.
+  const from = filter.fromDate ?? addDays(addYears(to < today ? to : today, -1), 1);
   if (from > to) {
     throw new InvalidInputError(
       `fromDate ${from} is after toDate ${to}. toDate defaults to today; pass it to look at scheduled transactions.`,
@@ -227,23 +227,36 @@ function byDateDesc(a: RawTransaction, b: RawTransaction): number {
 /** Progress reporting and cancellation for scans over several years. */
 export interface ScanHooks {
   signal?: AbortSignal;
+  /** `done` and `total` count days of the range; `window` is the part just read. */
   onProgress?: (done: number, total: number, window: DayRange) => Promise<void>;
 }
 
+/** Longest window after several empty ones; empty exports are cheap whatever their span. */
+const MAX_WINDOW_YEARS = 16;
+
 /**
- * Visit every matching transaction of the range, newest first. Long ranges
- * are fetched one year at a time to keep each MoneyMoney export small.
+ * Visit every matching transaction of the range, newest first. MoneyMoney is
+ * asked for one year at a time, so each export stays small however long the
+ * range is. The newest window also covers everything after today, where only
+ * scheduled transactions live, and after an empty window the next one doubles
+ * in length, so a range like "since 1900" costs a few extra calls, not a hundred.
  */
 async function scan(
   runner: ScriptRunner,
   filter: Filter,
   range: DayRange,
+  today: string,
   match: Match,
   hooks: ScanHooks,
   visit: (t: RawTransaction) => void,
 ): Promise<void> {
-  const windows = splitRange(range);
-  for (const [i, window] of windows.entries()) {
+  const total = daysIn(range);
+  let window: DayRange = {
+    from: windowEndingOn(range.to < today ? range.to : today, 1, range.from).from,
+    to: range.to,
+  };
+  let years = 1;
+  for (;;) {
     hooks.signal?.throwIfAborted();
     const xml = await runCommand(
       runner,
@@ -257,11 +270,16 @@ async function scan(
         ],
         'as "plist"',
       ),
+      hooks.signal,
     );
     const raw = dictArray(parsePlist(xml), "transactions");
     raw.sort(byDateDesc);
     for (const t of raw) if (matches(t, match)) visit(t);
-    await hooks.onProgress?.(i + 1, windows.length, window);
+    await hooks.onProgress?.(daysIn({ from: window.from, to: range.to }), total, window);
+
+    if (window.from <= range.from) return;
+    years = raw.length === 0 ? Math.min(years * 2, MAX_WINDOW_YEARS) : 1;
+    window = windowEndingOn(addDays(window.from, -1), years, range.from);
   }
 }
 
@@ -305,12 +323,13 @@ export async function listTransactions(
   now: Date,
   hooks: ScanHooks = {},
 ): Promise<ListResult> {
-  const range = resolveRange(params, now);
+  const today = localDay(now);
+  const range = resolveRange(params, today);
   const labels = await loadLabels(runner);
   const totals = new Totals();
   const page: Transaction[] = [];
   let index = 0;
-  await scan(runner, params, range, params, hooks, (t) => {
+  await scan(runner, params, range, today, params, hooks, (t) => {
     totals.add(str(t.currency) ?? "", num(t.amount) ?? 0);
     if (index >= params.offset && page.length < params.limit) page.push(mapTransaction(t, labels));
     index += 1;
@@ -333,11 +352,12 @@ export async function exportTransactionsToFile(
   now: Date,
   hooks: ScanHooks = {},
 ): Promise<FileResult> {
-  const range = resolveRange(params, now);
+  const today = localDay(now);
+  const range = resolveRange(params, today);
   const labels = await loadLabels(runner);
   const totals = new Totals();
   const all: Transaction[] = [];
-  await scan(runner, params, range, {}, hooks, (t) => {
+  await scan(runner, params, range, today, {}, hooks, (t) => {
     totals.add(str(t.currency) ?? "", num(t.amount) ?? 0);
     all.push(mapTransaction(t, labels));
   });
@@ -356,12 +376,13 @@ export async function summarizeTransactions(
   now: Date,
   hooks: ScanHooks = {},
 ): Promise<SummaryResult> {
-  const range = resolveRange(params, now);
+  const today = localDay(now);
+  const range = resolveRange(params, today);
   const labels = await loadLabels(runner);
   const totals = new Totals();
   const groups = new Totals();
   let count = 0;
-  await scan(runner, params, range, params, hooks, (t) => {
+  await scan(runner, params, range, today, params, hooks, (t) => {
     const currency = str(t.currency) ?? "";
     const amount = num(t.amount) ?? 0;
     const tx = mapTransaction(t, labels);
@@ -383,17 +404,21 @@ export async function summarizeTransactions(
     const [key = "", currency = ""] = id.split("\u0000");
     return { key, currency, ...sums };
   });
-  all.sort((a, b) =>
-    params.groupBy === "month"
-      ? a.key.localeCompare(b.key) || a.currency.localeCompare(b.currency)
-      : a.expenses - b.expenses || b.income - a.income,
-  );
+  let shown: typeof all;
+  if (params.groupBy === "month") {
+    // Keep the most recent months, listed in calendar order.
+    all.sort((a, b) => a.key.localeCompare(b.key) || a.currency.localeCompare(b.currency));
+    shown = all.slice(Math.max(0, all.length - params.limit));
+  } else {
+    all.sort((a, b) => a.expenses - b.expenses || b.income - a.income);
+    shown = all.slice(0, params.limit);
+  }
   return {
     ...range,
     groupBy: params.groupBy,
     totalCount: count,
     totals: currencyTotals(totals),
-    groups: all.slice(0, params.limit),
-    omittedGroups: Math.max(0, all.length - params.limit),
+    groups: shown,
+    omittedGroups: all.length - shown.length,
   };
 }

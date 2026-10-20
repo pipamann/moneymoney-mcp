@@ -186,7 +186,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
             .min(1)
             .max(1000)
             .default(50)
-            .describe("Maximum groups to return, largest expenses first; months are listed in order (default 50)"),
+            .describe("Maximum groups (default 50): the largest expenses first, or the most recent months in calendar order"),
         })
         .superRefine(checkFilter),
       outputSchema: summaryOutputSchema,

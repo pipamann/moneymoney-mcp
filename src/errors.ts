@@ -58,6 +58,13 @@ export class TimeoutError extends MoneyMoneyError {
   }
 }
 
+export class CancelledError extends MoneyMoneyError {
+  constructor() {
+    super("The request was cancelled.", "CANCELLED");
+    this.name = "CancelledError";
+  }
+}
+
 export class ResultTooLargeError extends MoneyMoneyError {
   constructor() {
     super(

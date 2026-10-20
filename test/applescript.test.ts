@@ -100,5 +100,6 @@ describe("classifyError", () => {
     assert.equal(classifyError({ code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", killed: true }, "").code, "RESULT_TOO_LARGE");
     assert.equal(classifyError({ code: null, killed: true }, "").code, "TIMEOUT");
     assert.equal(classifyError({ code: "ENOENT", killed: false }, "").code, "UNSUPPORTED_PLATFORM");
+    assert.equal(classifyError({ code: "ABORT_ERR", killed: true }, "").code, "CANCELLED");
   });
 });

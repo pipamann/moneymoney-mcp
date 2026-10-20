@@ -1,5 +1,6 @@
 import { build, type PlistValue } from "plist";
 import type { ScriptRunner } from "../src/applescript.ts";
+import { AppleScriptError } from "../src/errors.ts";
 
 const xml = (value: unknown): string => build(value as PlistValue);
 
@@ -150,9 +151,15 @@ export function fakeMoneyMoney(transactions: RawTx[] = [], options: { fail?: Err
     };
     if (script.includes("export accounts")) return xml(ACCOUNTS);
     if (script.includes("export categories")) return xml(CATEGORIES);
-    if (script.includes("export portfolio")) return xml({ creator: "Test", portfolio: POSITIONS });
+    // Like MoneyMoney: these exports fail without `as` and, for transactions, `from date`.
+    const missing = () => new AppleScriptError("Some parameter is missing for export transactions.");
+    if (script.includes("export portfolio")) {
+      if (!script.includes('as "plist"')) throw missing();
+      return xml({ creator: "Test", portfolio: POSITIONS });
+    }
     if (script.includes("export transactions")) {
-      const from = value("from date") ?? "";
+      const from = value("from date");
+      if (from === undefined || !script.includes('as "plist"')) throw missing();
       const to = value("to date") ?? "9999-12-31";
       const account = value("from account");
       const list = transactions.filter((t) => {

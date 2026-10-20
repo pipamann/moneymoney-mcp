@@ -71,19 +71,13 @@ export interface DayRange {
   to: string;
 }
 
-/**
- * Split a range into windows of at most one year, newest first, so each
- * MoneyMoney export stays small however long the requested range is.
- * Windows are inclusive and leave no gaps.
- */
-export function splitRange(range: DayRange): DayRange[] {
-  const windows: DayRange[] = [];
-  let end = range.to;
-  while (end >= range.from) {
-    const start = addDays(addYears(end, -1), 1);
-    const from = start > range.from ? start : range.from;
-    windows.push({ from, to: end });
-    end = addDays(from, -1);
-  }
-  return windows;
+/** The window of `years` years that ends on `end` (inclusive) and does not start before `floor`. */
+export function windowEndingOn(end: string, years: number, floor: string): DayRange {
+  const start = addDays(addYears(end, -years), 1);
+  return { from: start > floor ? start : floor, to: end };
+}
+
+/** Number of days from `from` to `to`, counting both. */
+export function daysIn(range: DayRange): number {
+  return Math.round((toUtc(range.to) - toUtc(range.from)) / DAY_MS) + 1;
 }

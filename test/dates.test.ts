@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { addDays, addYears, formatDay, formatTimestamp, isValidDay, splitRange } from "../src/dates.ts";
+import { addDays, addYears, daysIn, formatDay, formatTimestamp, isValidDay, localDay, windowEndingOn } from "../src/dates.ts";
 
 describe("isValidDay", () => {
   it("accepts real dates only", () => {
@@ -34,27 +34,28 @@ describe("addDays / addYears", () => {
   });
 });
 
-describe("splitRange", () => {
-  it("keeps a range of up to a year in one window", () => {
-    assert.deepEqual(splitRange({ from: "2025-10-20", to: "2026-10-20" }), [
-      { from: "2025-10-21", to: "2026-10-20" },
-      { from: "2025-10-20", to: "2025-10-20" },
-    ]);
-    assert.deepEqual(splitRange({ from: "2026-01-01", to: "2026-03-31" }), [{ from: "2026-01-01", to: "2026-03-31" }]);
+describe("windowEndingOn / daysIn", () => {
+  it("covers one year back from the end day, not before the floor", () => {
+    assert.deepEqual(windowEndingOn("2026-10-20", 1, "2000-01-01"), { from: "2025-10-21", to: "2026-10-20" });
+    assert.deepEqual(windowEndingOn("2026-10-20", 4, "2024-01-01"), { from: "2024-01-01", to: "2026-10-20" });
+    assert.deepEqual(windowEndingOn("2024-02-29", 1, "2000-01-01"), { from: "2023-03-02", to: "2024-02-29" });
   });
 
-  it("splits long ranges into gapless yearly windows, newest first", () => {
-    const windows = splitRange({ from: "2016-01-01", to: "2026-10-20" });
-    assert.equal(windows.length, 11);
-    assert.deepEqual(windows[0], { from: "2025-10-21", to: "2026-10-20" });
-    assert.deepEqual(windows.at(-1), { from: "2016-01-01", to: "2016-10-20" });
-    for (let i = 1; i < windows.length; i++) {
-      assert.equal(addDays(windows[i]!.to, 1), windows[i - 1]!.from);
+  it("counts both ends", () => {
+    assert.equal(daysIn({ from: "2026-05-05", to: "2026-05-05" }), 1);
+    assert.equal(daysIn({ from: "2024-01-01", to: "2024-12-31" }), 366);
+  });
+});
+
+describe("localDay", () => {
+  it("uses the Mac's time zone, so just after midnight it is already the new day", () => {
+    const saved = process.env.TZ;
+    process.env.TZ = "Europe/Berlin";
+    try {
+      assert.equal(localDay(new Date("2026-10-19T23:30:00Z")), "2026-10-20");
+    } finally {
+      if (saved === undefined) delete process.env.TZ;
+      else process.env.TZ = saved;
     }
-  });
-
-  it("returns a single day and nothing for an empty range", () => {
-    assert.deepEqual(splitRange({ from: "2026-05-05", to: "2026-05-05" }), [{ from: "2026-05-05", to: "2026-05-05" }]);
-    assert.deepEqual(splitRange({ from: "2026-05-06", to: "2026-05-05" }), []);
   });
 });

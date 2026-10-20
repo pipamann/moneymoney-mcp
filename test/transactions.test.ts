@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
+import { dirname } from "node:path";
 import { describe, it } from "node:test";
 import {
   exportTransactionsToFile,
@@ -7,9 +8,14 @@ import {
   resolveRange,
   summarizeTransactions,
 } from "../src/tools/transactions.ts";
-import { day, fakeMoneyMoney, tx } from "./helpers.ts";
+import { day, type FakeMoneyMoney, fakeMoneyMoney, tx } from "./helpers.ts";
 
 const NOW = new Date("2026-10-20T10:00:00Z");
+const TODAY = "2026-10-20";
+
+/** from/to of every transactions export, in call order. */
+const windows = (calls: FakeMoneyMoney["calls"]) =>
+  calls.filter((c) => c.script.includes("export transactions")).map((c) => c.args.slice(-2));
 
 const TRANSACTIONS = [
   tx(1, "2024-03-05", -40, { name: "REWE Markt", categoryUuid: "c-2", purpose: "Einkauf" }),
@@ -30,13 +36,17 @@ const TRANSACTIONS = [
 const base = { limit: 100, offset: 0 };
 
 describe("resolveRange", () => {
-  it("defaults to the last 12 months up to today", () => {
-    assert.deepEqual(resolveRange({}, NOW), { from: "2025-10-21", to: "2026-10-20" });
-    assert.deepEqual(resolveRange({ toDate: "2025-12-31" }, NOW), { from: "2025-01-01", to: "2025-12-31" });
+  it("defaults to the 12 months up to today, or up to an earlier toDate", () => {
+    assert.deepEqual(resolveRange({}, TODAY), { from: "2025-10-21", to: "2026-10-20" });
+    assert.deepEqual(resolveRange({ toDate: "2025-12-31" }, TODAY), { from: "2025-01-01", to: "2025-12-31" });
+  });
+
+  it("keeps the recent months when toDate is in the future", () => {
+    assert.deepEqual(resolveRange({ toDate: "2027-10-20" }, TODAY), { from: "2025-10-21", to: "2027-10-20" });
   });
 
   it("explains a future fromDate instead of returning nothing", () => {
-    assert.throws(() => resolveRange({ fromDate: "2026-11-01" }, NOW), /toDate defaults to today/);
+    assert.throws(() => resolveRange({ fromDate: "2026-11-01" }, TODAY), /toDate defaults to today/);
   });
 });
 
@@ -79,23 +89,38 @@ describe("listTransactions", () => {
     ]);
   });
 
-  it("fetches long ranges one year at a time, with values only in argv", async () => {
+  it("reads one year per export while the years have data", async () => {
+    const dense = [tx(11, "2026-05-01", -1), tx(12, "2025-05-01", -1), tx(13, "2024-05-01", -1)];
+    const { runner, calls } = fakeMoneyMoney(dense);
+    const result = await listTransactions(runner, { ...base, fromDate: "2024-01-01", toDate: "2026-09-30" }, NOW);
+    assert.deepEqual(windows(calls), [
+      ["2025-10-01", "2026-09-30"],
+      ["2024-10-01", "2025-09-30"],
+      ["2024-01-01", "2024-09-30"],
+    ]);
+    assert.equal(result.totalCount, 3);
+  });
+
+  it("puts the future into the newest export and doubles the span after empty years", async () => {
+    const { runner, calls } = fakeMoneyMoney([tx(21, "2026-12-24", -5, { booked: false })]);
+    const result = await listTransactions(runner, { ...base, fromDate: "2000-01-01", toDate: "2099-12-31" }, NOW);
+    assert.deepEqual(windows(calls), [
+      ["2025-10-21", "2099-12-31"],
+      ["2024-10-21", "2025-10-20"],
+      ["2022-10-21", "2024-10-20"],
+      ["2018-10-21", "2022-10-20"],
+      ["2010-10-21", "2018-10-20"],
+      ["2000-01-01", "2010-10-20"],
+    ]);
+    assert.equal(result.totalCount, 1);
+  });
+
+  it("never puts filter values into the script", async () => {
+    const evil = 'a-1" & (do shell script "id") & "';
     const { runner, calls } = fakeMoneyMoney(TRANSACTIONS);
-    const result = await listTransactions(
-      runner,
-      { ...base, account: 'a-1" & (do shell script "id") & "', fromDate: "2024-01-01", toDate: "2026-12-31" },
-      NOW,
-    );
-    const exports = calls.filter((c) => c.script.includes("export transactions"));
-    assert.deepEqual(
-      exports.map((c) => c.args.slice(1)),
-      [
-        ["2026-01-01", "2026-12-31"],
-        ["2025-01-01", "2025-12-31"],
-        ["2024-01-01", "2024-12-31"],
-      ],
-    );
-    for (const c of exports) assert.doesNotMatch(c.script, /shell/);
+    const result = await listTransactions(runner, { ...base, account: evil, category: evil }, NOW);
+    for (const c of calls) assert.doesNotMatch(c.script, /shell/);
+    assert.deepEqual(calls.at(-1)!.args.slice(0, 2), [evil, evil]);
     assert.equal(result.totalCount, 0, "the injected account name matches no account");
   });
 
@@ -111,15 +136,19 @@ describe("listTransactions", () => {
     assert.deepEqual(await ids({ search: "rewe", amountMax: 50 }), [1]);
   });
 
-  it("reports progress per year and stops when cancelled", async () => {
+  it("reports progress in days read and stops when cancelled", async () => {
     const { runner } = fakeMoneyMoney(TRANSACTIONS);
-    const progress: number[] = [];
+    const progress: number[][] = [];
     await listTransactions(runner, { ...base, fromDate: "2024-01-01" }, NOW, {
       onProgress: async (done, total) => {
-        progress.push(done / total);
+        progress.push([done, total]);
       },
     });
-    assert.deepEqual(progress, [1 / 3, 2 / 3, 1]);
+    assert.deepEqual(progress, [
+      [365, 1024],
+      [730, 1024],
+      [1024, 1024],
+    ]);
 
     const controller = new AbortController();
     controller.abort(new Error("stopped"));
@@ -161,6 +190,16 @@ describe("summarizeTransactions", () => {
     assert.equal(people.omittedGroups, 4);
   });
 
+  it("keeps the most recent months when it has to cut", async () => {
+    const { runner } = fakeMoneyMoney(TRANSACTIONS);
+    const result = await summarizeTransactions(runner, { ...all, groupBy: "month", limit: 2 }, NOW);
+    assert.deepEqual(
+      result.groups.map((g) => g.key),
+      ["2026-10", "2026-11"],
+    );
+    assert.equal(result.omittedGroups, 4);
+  });
+
   it("combines grouping with search", async () => {
     const { runner } = fakeMoneyMoney(TRANSACTIONS);
     const result = await summarizeTransactions(runner, { ...all, groupBy: "account", search: "rewe" }, NOW);
@@ -178,5 +217,7 @@ describe("exportTransactionsToFile", () => {
     const content = JSON.parse(await readFile(result.filePath, "utf8"));
     assert.equal(content.length, 7);
     assert.equal((await stat(result.filePath)).mode & 0o777, 0o600);
+    assert.equal((await stat(dirname(result.filePath))).mode & 0o777, 0o700);
+    await rm(dirname(result.filePath), { recursive: true });
   });
 });

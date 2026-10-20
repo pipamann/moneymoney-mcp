@@ -4,6 +4,7 @@ import {
   AppNotRunningError,
   AppleScriptError,
   AutomationDeniedError,
+  CancelledError,
   DatabaseLockedError,
   type MoneyMoneyError,
   ResultTooLargeError,
@@ -19,7 +20,7 @@ const MAX_BUFFER_BYTES = 64 * 1024 * 1024;
  * Runs an AppleScript `on run argv` script with the given arguments and
  * returns stdout. Injected into the tools so tests can fake MoneyMoney.
  */
-export type ScriptRunner = (script: string, args: readonly string[]) => Promise<string>;
+export type ScriptRunner = (script: string, args: readonly string[], signal?: AbortSignal) => Promise<string>;
 
 /** A MoneyMoney command: fixed script source plus the values it reads from argv. */
 export interface MoneyMoneyCommand {
@@ -97,6 +98,7 @@ export function classifyError(
   stderr: string,
 ): MoneyMoneyError {
   if (error.code === "ENOENT") return new UnsupportedPlatformError();
+  if (error.code === "ABORT_ERR") return new CancelledError();
   // Checked before `killed`: Node also kills the child when the buffer overflows.
   if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return new ResultTooLargeError();
   if (error.killed) return new TimeoutError(TIMEOUT_MS / 1000);
@@ -130,15 +132,18 @@ function enqueue<T>(fn: () => Promise<T>): Promise<T> {
   return task;
 }
 
-/** Run a script with osascript. The `--` keeps arguments like "-s" from being read as options. */
-export const runAppleScript: ScriptRunner = (script, args) =>
+/**
+ * Run a script with osascript. The `--` keeps arguments like "-s" from being
+ * read as options. Aborting `signal` kills the osascript process.
+ */
+export const runAppleScript: ScriptRunner = (script, args, signal) =>
   enqueue(
     () =>
       new Promise<string>((resolve, reject) => {
         execFile(
           OSASCRIPT,
           ["-e", script, "--", ...args],
-          { timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER_BYTES, encoding: "utf8" },
+          { timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER_BYTES, encoding: "utf8", signal },
           (error, stdout, stderr) => {
             if (error) {
               reject(classifyError(error, stderr));
@@ -151,6 +156,6 @@ export const runAppleScript: ScriptRunner = (script, args) =>
   );
 
 /** Run a command built with {@link buildCommand}. */
-export function runCommand(runner: ScriptRunner, command: MoneyMoneyCommand): Promise<string> {
-  return runner(command.script, command.args);
+export function runCommand(runner: ScriptRunner, command: MoneyMoneyCommand, signal?: AbortSignal): Promise<string> {
+  return runner(command.script, command.args, signal);
 }

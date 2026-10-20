@@ -29,7 +29,10 @@ for (const arg of process.argv.slice(2)) {
   }
 }
 
-const handle = serveStdio(() => createServer({ enableTransfers }));
+const handle = serveStdio(() => createServer({ enableTransfers }), {
+  // Transport and handshake failures are only reported here.
+  onerror: (error) => console.error("moneymoney-mcp:", error),
+});
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {

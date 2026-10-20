@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { rm } from "node:fs/promises";
+import { dirname } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { AppleScriptError } from "../src/errors.ts";
 import { createServer, type ServerOptions } from "../src/server.ts";
 import { fakeMoneyMoney, tx } from "./helpers.ts";
@@ -63,21 +68,43 @@ describe("MCP server", () => {
     await client.close();
   });
 
-  it("sends one progress notification per year when the client asks for progress", async () => {
+  it("sends progress notifications when the client asks for them", async () => {
     const client = await connect({ runner: fakeMoneyMoney().runner, now });
     const updates: { progress: number; total?: number }[] = [];
     await client.callTool(
       { name: "summarize_transactions", arguments: { fromDate: "2024-01-01", groupBy: "month" } },
       { onprogress: (update) => void updates.push(update) },
     );
+    // Days read out of 1024; the empty first year doubles the second window to the start.
     assert.deepEqual(
       updates.map((u) => [u.progress, u.total]),
       [
-        [1, 3],
-        [2, 3],
-        [3, 3],
+        [365, 1024],
+        [1024, 1024],
       ],
     );
+    await client.close();
+  });
+
+  it("passes every tool's result through the SDK's output validation", async () => {
+    const fake = fakeMoneyMoney([tx(1, "2026-10-01", -9.99, { name: "Streaming", categoryUuid: "c-2" })]);
+    const client = await connect({ runner: fake.runner, enableTransfers: true, now });
+    const calls: [string, Record<string, unknown>][] = [
+      ["export_accounts", { includeSensitive: true }],
+      ["export_categories", {}],
+      ["export_portfolio", {}],
+      ["export_transactions", { limit: 1 }],
+      ["search_transactions", { search: "stream" }],
+      ["summarize_transactions", { groupBy: "category" }],
+      ["export_transactions_to_file", {}],
+      ["create_bank_transfer", { recipientName: "Max", iban: "DE89370400440532013000", amount: 1.5 }],
+    ];
+    for (const [name, args] of calls) {
+      const result = await client.callTool({ name, arguments: args });
+      assert.equal(result.isError, undefined, `${name}: ${JSON.stringify(result.content)}`);
+      const filePath = (result.structuredContent as { filePath?: string } | undefined)?.filePath;
+      if (filePath) await rm(dirname(filePath), { recursive: true });
+    }
     await client.close();
   });
 
@@ -108,5 +135,28 @@ describe("MCP server", () => {
     assert.equal(result.isError, true);
     assert.equal(fake.calls.length, 0);
     await client.close();
+  });
+
+  describe("command line", () => {
+    const entry = fileURLToPath(new URL("../src/index.ts", import.meta.url));
+
+    async function toolNames(args: string[]): Promise<string[]> {
+      const client = new Client({ name: "test", version: "0" });
+      await client.connect(new StdioClientTransport({ command: process.execPath, args: [entry, ...args], stderr: "ignore" }));
+      const { tools } = await client.listTools();
+      await client.close();
+      return tools.map((t) => t.name);
+    }
+
+    it("serves read-only tools without flags and adds transfers only with --enable-transfers", async () => {
+      assert.ok(!(await toolNames([])).includes("create_bank_transfer"));
+      assert.ok((await toolNames(["--enable-transfers"])).includes("create_bank_transfer"));
+    });
+
+    it("refuses unknown options instead of ignoring them", () => {
+      const run = spawnSync(process.execPath, [entry, "--enable-transfer"], { encoding: "utf8" });
+      assert.equal(run.status, 2);
+      assert.match(run.stderr, /Unknown option: --enable-transfer/);
+    });
   });
 });
