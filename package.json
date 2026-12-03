@@ -1,6 +1,6 @@
 {
   "name": "moneymoney-mcp",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "MCP server that gives AI assistants read-only access to MoneyMoney, the macOS banking app",
   "type": "module",
   "bin": {
@@ -14,7 +14,7 @@
   ],
   "scripts": {
     "build": "rm -rf dist && tsc",
-    "test": "tsc -p tsconfig.test.json && node --test \"test/**/*.test.ts\"",
+    "test": "tsc -p tsconfig.test.json && TZ=Europe/Berlin node --test \"test/**/*.test.ts\"",
     "start": "node dist/index.js",
     "dev": "tsc --watch",
     "pack:mcpb": "npm run build && npm test && sh scripts/pack-mcpb.sh",
@@ -48,12 +48,12 @@
   ],
   "dependencies": {
     "@modelcontextprotocol/server": "^2.3.1",
-    "plist": "^5.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.3.1",
     "@types/node": "^20.19.43",
+    "plist": "^5.0.0",
     "typescript": "^7.0.2"
   }
 }

@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as z from "zod";
 import { buildCommand, runCommand, type ScriptRunner } from "../applescript.ts";
-import { addDays, addYears, type DayRange, daySchema, daysIn, formatDay, localDay, windowEndingOn } from "../dates.ts";
-import { InvalidInputError, ResultTooLargeError, TimeoutError } from "../errors.ts";
-import { roundCents } from "../money.ts";
+import { addDays, type DayRange, daySchema, daysIn, formatDay, localDay, windowEndingOn, yearsBefore } from "../dates.ts";
+import { checkCancelled, invalidInput, MoneyMoneyError } from "../errors.ts";
+import { fromUnits, toUnits } from "../money.ts";
 import { bool, date, dictArray, num, parsePlist, str } from "../plist.ts";
-import { accountNames, loadAccounts } from "./accounts.ts";
+import { accountNames, bicOf, loadAccounts, maskAccountNumber, resolveAccount } from "./accounts.ts";
 import { categoryPaths, loadCategories } from "./categories.ts";
 
 // --- Inputs -----------------------------------------------------------------
@@ -18,17 +18,22 @@ export const filterShape = {
     .trim()
     .min(1)
     .optional()
-    .describe("Account UUID, IBAN, account number, name or group name (see export_accounts)"),
+    .describe(
+      "Account or account group: name, UUID or IBAN (see export_accounts). If several share the name, the error lists their UUIDs",
+    ),
   category: z
     .string()
     .trim()
     .min(1)
     .optional()
     .describe("Category UUID or name; separate nested names with a backslash, e.g. Haushalt\\Lebensmittel"),
-  fromDate: daySchema.optional().describe("First booking date, YYYY-MM-DD. Default: 12 months before toDate"),
+  fromDate: daySchema
+    .optional()
+    .describe("First booking date, YYYY-MM-DD. Default: 12 months before today, or before toDate if that is earlier"),
   toDate: daySchema
     .optional()
     .describe("Last booking date, YYYY-MM-DD, inclusive. Default: today. Use a future date to include scheduled transactions"),
+  direction: z.enum(["in", "out"]).optional().describe("in: only money received, out: only money paid"),
 };
 
 export const matchShape = {
@@ -38,10 +43,17 @@ export const matchShape = {
     .min(2)
     .optional()
     .describe(
-      "Case-insensitive text matched against counterparty name and IBAN, purpose, booking text, comment and SEPA references",
+      "Text to find in counterparty name and IBAN, purpose, booking text, comment and SEPA references. Ignores case, accents and punctuation; ü and ue, ß and ss count as the same. Several words match from the start of a word, so H&M does not find GmbH Markt. From six characters on, spaces do not count either (IBANs, lines broken inside a word)",
     ),
   amountMin: z.number().nonnegative().optional().describe("Minimum absolute amount (matches money in and out)"),
   amountMax: z.number().nonnegative().optional().describe("Maximum absolute amount (matches money in and out)"),
+};
+
+export const sensitiveShape = {
+  includeSensitive: z
+    .boolean()
+    .default(false)
+    .describe("Return full counterparty IBANs and BICs instead of masked IBANs (default false)"),
 };
 
 interface Filter {
@@ -49,6 +61,7 @@ interface Filter {
   category?: string;
   fromDate?: string;
   toDate?: string;
+  direction?: "in" | "out";
 }
 
 interface Match {
@@ -74,14 +87,25 @@ export const transactionSchema = z.object({
   date: z.string().describe("Booking date"),
   valueDate: z.string().optional().describe("Only present when it differs from the booking date"),
   name: z.string().optional().describe("Counterparty"),
+  counterpartyAccount: z
+    .string()
+    .optional()
+    .describe("Counterparty IBAN or account number; masked unless includeSensitive is true"),
+  counterpartyBic: z.string().optional().describe("Only with includeSensitive, and only when the bank sent a BIC"),
   amount: z.number().describe("Negative when money goes out"),
   currency: z.string().optional(),
   purpose: z.string().optional(),
   bookingText: z.string().optional(),
+  endToEndReference: z.string().optional().describe("SEPA end-to-end reference"),
+  mandateReference: z.string().optional().describe("SEPA direct debit mandate"),
+  creditorId: z.string().optional().describe("SEPA creditor ID of a direct debit"),
   category: z.string().optional(),
   account: z.string().optional(),
   comment: z.string().optional(),
-  booked: z.boolean().describe("false for pending or scheduled transactions"),
+  booked: z
+    .boolean()
+    .optional()
+    .describe("false for pending or scheduled transactions; missing if MoneyMoney gives no status"),
   checkmark: z.literal(true).optional(),
 });
 
@@ -146,9 +170,9 @@ export type RawTransaction = Record<string, unknown>;
 export function resolveRange(filter: Filter, today: string): DayRange {
   const to = filter.toDate ?? today;
   // The 12 months up to today (or up to toDate if that is earlier): exactly one export window.
-  const from = filter.fromDate ?? addDays(addYears(to < today ? to : today, -1), 1);
+  const from = filter.fromDate ?? yearsBefore(to < today ? to : today, 1);
   if (from > to) {
-    throw new InvalidInputError(
+    throw invalidInput(
       `fromDate ${from} is after toDate ${to}. toDate defaults to today; pass it to look at scheduled transactions.`,
     );
   }
@@ -160,33 +184,51 @@ interface Labels {
   categories: Map<string, string>;
 }
 
-async function loadLabels(runner: ScriptRunner, signal: AbortSignal | undefined): Promise<Labels> {
-  signal?.throwIfAborted();
-  const accounts = accountNames(await loadAccounts(runner, signal));
+/** Names for account and category UUIDs, and the account filter as MoneyMoney should get it. */
+async function prepare(
+  runner: ScriptRunner,
+  filter: Filter,
+  signal: AbortSignal | undefined,
+): Promise<{ labels: Labels; account: string | undefined }> {
+  checkCancelled(signal);
+  const accounts = await loadAccounts(runner, signal);
   const categories = categoryPaths(await loadCategories(runner, signal));
-  return { accounts, categories };
+  return {
+    labels: { accounts: accountNames(accounts), categories },
+    account: filter.account === undefined ? undefined : resolveAccount(accounts, filter.account),
+  };
 }
 
-export function mapTransaction(t: RawTransaction, labels: Labels): Transaction {
+/** MoneyMoney writes this when the payer gave no end-to-end reference. */
+const NO_REFERENCE = "NOTPROVIDED";
+
+export function mapTransaction(t: RawTransaction, labels: Labels, includeSensitive = false): Transaction {
   const booking = date(t.bookingDate);
   const value = date(t.valueDate);
   const day = booking ? formatDay(booking) : "";
   const valueDay = value ? formatDay(value) : undefined;
   const categoryUuid = str(t.categoryUuid);
   const accountUuid = str(t.accountUuid);
+  const counterpartyAccount = str(t.accountNumber);
+  const endToEnd = str(t.endToEndReference);
   return {
     id: num(t.id),
     date: day,
     valueDate: valueDay !== day ? valueDay : undefined,
     name: str(t.name),
+    counterpartyAccount: includeSensitive ? counterpartyAccount : maskAccountNumber(counterpartyAccount),
+    counterpartyBic: includeSensitive ? bicOf(t.bankCode) : undefined,
     amount: num(t.amount) ?? 0,
     currency: str(t.currency),
     purpose: str(t.purpose),
     bookingText: str(t.bookingText),
+    endToEndReference: endToEnd !== NO_REFERENCE ? endToEnd : undefined,
+    mandateReference: str(t.mandateReference),
+    creditorId: str(t.creditorId),
     category: (categoryUuid && labels.categories.get(categoryUuid)) || str(t.category),
-    account: accountUuid ? labels.accounts.get(accountUuid) : undefined,
+    account: accountUuid ? (labels.accounts.get(accountUuid) ?? accountUuid) : undefined,
     comment: str(t.comment),
-    booked: bool(t.booked) ?? true,
+    booked: bool(t.booked),
     checkmark: bool(t.checkmark) ? true : undefined,
   };
 }
@@ -202,20 +244,103 @@ const SEARCH_FIELDS = [
   "creditorId",
 ] as const;
 
-export function matches(t: RawTransaction, match: Match): boolean {
-  if (match.search) {
-    const needle = match.search.toLowerCase();
-    const haystack = SEARCH_FIELDS.map((f) => str(t[f]) ?? "").join("\n").toLowerCase();
-    // IBANs are often written with spaces but stored without.
-    const compactNeedle = needle.replace(/\s+/g, "");
-    if (!haystack.includes(needle) && !haystack.replace(/[ \t]+/g, "").includes(compactNeedle)) {
-      return false;
-    }
+const UMLAUTS: Record<string, string> = { ä: "ae", ö: "oe", ü: "ue", ß: "ss" };
+
+/**
+ * Text as the search compares it: lowercase, umlauts spelled out (ü = ue, the
+ * way banks often transmit them), other accents dropped, and every run of
+ * punctuation or white space as one space.
+ */
+export function fold(text: string): string {
+  const lower = text.toLowerCase();
+  // Most bank texts are plain ASCII; skip Unicode normalization for them.
+  if (!/[^\x00-\x7f]/.test(lower)) return lower.replace(/[^a-z0-9]+/g, " ").trim();
+  return lower
+    .normalize("NFC")
+    .replace(/[äöüß]/g, (c) => UMLAUTS[c]!)
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+/** A field the search looks at, without the "NOTPROVIDED" placeholder the results do not show either. */
+function searchValue(t: RawTransaction, field: (typeof SEARCH_FIELDS)[number]): string | undefined {
+  const value = str(t[field]);
+  return field === "endToEndReference" && value === NO_REFERENCE ? undefined : value;
+}
+
+/**
+ * Does the search text occur in one of the fields? Each field on its own, so a
+ * match never spans two fields.
+ *
+ * - One word matches anywhere, several words must begin at a word: "E.ON"
+ *   finds "E.ON SE" but not "Miete online", "H&M" not "GmbH Markt".
+ * - Abbreviations of single letters must stand alone: "C&A" finds "C & A Mode"
+ *   but not "S.C.A." or "C. Abel". A number next to them is fine: "H&M" finds
+ *   "H&M, 1. OG".
+ * - Text of six or more characters also matches with spaces left out or added,
+ *   still from the start of a word: banks break long purposes into lines in the
+ *   middle of a word ("Apple Se rvices"), and IBANs and references come with or
+ *   without spaces. "INV4711" finds "INV-4711", "Miete 1000" not "Untermiete 1000".
+ *   Shorter text like "1&1", "O2" or "4711" does not, or it would match dates
+ *   and amounts like "11.10." or "47,11".
+ * - Text that folds to less than two characters, like "C++" or "€€", and short
+ *   codes of single characters with a digit, like "1&1", are compared as typed,
+ *   but not inside a longer word or number: folded, "1&1" would be the "1 1"
+ *   of "1.1.2026" or "1,1 %", and "1.1" is not in "11.12.".
+ */
+function textMatcher(search: string): (t: RawTransaction) => boolean {
+  const pattern = (source: string) => RegExp.prototype.test.bind(new RegExp(source, "u"));
+  const needle = fold(search);
+  const compactNeedle = needle.replaceAll(" ", "");
+  const words = needle.split(" ");
+  const singles = words.every((w) => w.length === 1);
+  if (compactNeedle.length < 2 || (singles && compactNeedle.length < 6 && /\p{N}/u.test(needle))) {
+    const raw = search.trim().toLowerCase();
+    const chars = [...raw];
+    const edge = (c: string | undefined) => /[\p{L}\p{N}]/u.test(c ?? "");
+    const literal = pattern(
+      (edge(chars[0]) ? "(?<![\\p{L}\\p{N}])" : "") +
+        raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
+        (edge(chars.at(-1)) ? "(?![\\p{L}\\p{N}])" : ""),
+    );
+    return (t) =>
+      SEARCH_FIELDS.some((f) => {
+        const value = searchValue(t, f);
+        return value !== undefined && literal(value.toLowerCase());
+      });
   }
-  const amount = Math.abs(num(t.amount) ?? 0);
-  if (match.amountMin !== undefined && amount < match.amountMin) return false;
-  if (match.amountMax !== undefined && amount > match.amountMax) return false;
-  return true;
+  // fold() leaves only letters, digits and single spaces: nothing to escape in a pattern.
+  const matches: (folded: string) => boolean = singles
+    ? // Whole letters, with no single letter right before or after.
+      pattern(`(?<!(?:^| )\\p{L} )(?<=^| )${needle}(?= |$)(?! \\p{L}(?: |$))`)
+    : words.length > 1
+      ? (folded) => ` ${folded}`.includes(` ${needle}`)
+      : (folded) => folded.includes(needle);
+  // From the start of a word, with or without a space between any two characters.
+  const spaced = compactNeedle.length >= 6 ? pattern(`(?<![^ ])${[...compactNeedle].join(" ?")}`) : undefined;
+  return (t) =>
+    SEARCH_FIELDS.some((f) => {
+      const value = searchValue(t, f);
+      if (value === undefined) return false;
+      const folded = fold(value);
+      return matches(folded) || (spaced?.(folded) ?? false);
+    });
+}
+
+/** The checks a transaction must pass besides MoneyMoney's own account, category and date filters. */
+export function matcher(params: Filter & Match): (t: RawTransaction) => boolean {
+  const text = params.search ? textMatcher(params.search) : undefined;
+  return (t) => {
+    const amount = num(t.amount) ?? 0;
+    if (params.direction === "in" && !(amount > 0)) return false;
+    if (params.direction === "out" && !(amount < 0)) return false;
+    const absolute = Math.abs(amount);
+    if (params.amountMin !== undefined && absolute < params.amountMin) return false;
+    if (params.amountMax !== undefined && absolute > params.amountMax) return false;
+    return text === undefined || text(t);
+  };
 }
 
 /** Newest booking date first; MoneyMoney does not document its order. */
@@ -235,6 +360,30 @@ export interface ScanHooks {
 /** Longest window after several empty ones; empty exports are cheap whatever their span. */
 const MAX_WINDOW_YEARS = 16;
 
+/** One export of MoneyMoney's transactions; `account` and `category` as MoneyMoney takes them. */
+export async function exportWindow(
+  runner: ScriptRunner,
+  filter: { account?: string; category?: string },
+  window: DayRange,
+  signal?: AbortSignal,
+): Promise<RawTransaction[]> {
+  const xml = await runCommand(
+    runner,
+    buildCommand(
+      "export transactions",
+      [
+        ["from account", filter.account],
+        ["from category", filter.category],
+        ["from date", window.from],
+        ["to date", window.to],
+      ],
+      'as "plist"',
+    ),
+    signal,
+  );
+  return dictArray(parsePlist(xml), "transactions");
+}
+
 /**
  * Visit every matching transaction of the range, newest first. MoneyMoney is
  * asked for one year at a time, so each export stays small however long the
@@ -244,10 +393,10 @@ const MAX_WINDOW_YEARS = 16;
  */
 async function scan(
   runner: ScriptRunner,
-  filter: Filter,
+  filter: { account?: string; category?: string },
   range: DayRange,
   today: string,
-  match: Match,
+  accept: (t: RawTransaction) => boolean,
   hooks: ScanHooks,
   visit: (t: RawTransaction) => void,
 ): Promise<void> {
@@ -258,35 +407,22 @@ async function scan(
   };
   let years = 1;
   for (;;) {
-    hooks.signal?.throwIfAborted();
-    let xml: string;
+    checkCancelled(hooks.signal);
+    let raw: RawTransaction[];
     try {
-      xml = await runCommand(
-        runner,
-        buildCommand(
-          "export transactions",
-          [
-            ["from account", filter.account],
-            ["from category", filter.category],
-            ["from date", window.from],
-            ["to date", window.to],
-          ],
-          'as "plist"',
-        ),
-        hooks.signal,
-      );
+      raw = await exportWindow(runner, filter, window, hooks.signal);
     } catch (e) {
       // A window enlarged after empty years can still meet dense older data: retry one year.
-      if (years > 1 && (e instanceof ResultTooLargeError || e instanceof TimeoutError)) {
+      const tooBig = e instanceof MoneyMoneyError && (e.code === "RESULT_TOO_LARGE" || e.code === "TIMEOUT");
+      if (years > 1 && tooBig) {
         years = 1;
         window = windowEndingOn(window.to, 1, range.from);
         continue;
       }
       throw e;
     }
-    const raw = dictArray(parsePlist(xml), "transactions");
     raw.sort(byDateDesc);
-    for (const t of raw) if (matches(t, match)) visit(t);
+    for (const t of raw) if (accept(t)) visit(t);
     await hooks.onProgress?.(daysIn({ from: window.from, to: range.to }), total, window);
 
     if (window.from <= range.from) return;
@@ -297,16 +433,17 @@ async function scan(
 
 // --- Totals -----------------------------------------------------------------
 
-type Sums = { count: number; income: number; expenses: number };
+/** Income and expenses in exact 10^-8 units, see toUnits. */
+type Sums = { count: number; income: bigint; expenses: bigint };
 
 class Totals {
   private readonly sums = new Map<string, Sums>();
 
   add(key: string, amount: number): void {
-    const s = this.sums.get(key) ?? { count: 0, income: 0, expenses: 0 };
+    const s = this.sums.get(key) ?? { count: 0, income: 0n, expenses: 0n };
     s.count += 1;
-    if (amount >= 0) s.income += amount;
-    else s.expenses += amount;
+    if (amount >= 0) s.income += toUnits(amount);
+    else s.expenses += toUnits(amount);
     this.sums.set(key, s);
   }
 
@@ -315,9 +452,9 @@ class Totals {
       key,
       {
         count: s.count,
-        income: roundCents(s.income),
-        expenses: roundCents(s.expenses),
-        net: roundCents(s.income + s.expenses),
+        income: fromUnits(s.income),
+        expenses: fromUnits(s.expenses),
+        net: fromUnits(s.income + s.expenses),
       },
     ]);
   }
@@ -329,21 +466,25 @@ function currencyTotals(totals: Totals): z.infer<typeof totalsSchema> {
 
 // --- Tools ------------------------------------------------------------------
 
+type Sensitive = { includeSensitive?: boolean };
+
 export async function listTransactions(
   runner: ScriptRunner,
-  params: Filter & Match & { limit: number; offset: number },
+  params: Filter & Match & Sensitive & { limit: number; offset: number },
   now: Date,
   hooks: ScanHooks = {},
 ): Promise<ListResult> {
   const today = localDay(now);
   const range = resolveRange(params, today);
-  const labels = await loadLabels(runner, hooks.signal);
+  const { labels, account } = await prepare(runner, params, hooks.signal);
   const totals = new Totals();
   const page: Transaction[] = [];
   let index = 0;
-  await scan(runner, params, range, today, params, hooks, (t) => {
+  await scan(runner, { account, category: params.category }, range, today, matcher(params), hooks, (t) => {
     totals.add(str(t.currency) ?? "", num(t.amount) ?? 0);
-    if (index >= params.offset && page.length < params.limit) page.push(mapTransaction(t, labels));
+    if (index >= params.offset && page.length < params.limit) {
+      page.push(mapTransaction(t, labels, params.includeSensitive));
+    }
     index += 1;
   });
   return {
@@ -360,18 +501,18 @@ export async function listTransactions(
 /** Write every matching transaction of the range to a private temp file. */
 export async function exportTransactionsToFile(
   runner: ScriptRunner,
-  params: Filter,
+  params: Filter & Match & Sensitive,
   now: Date,
   hooks: ScanHooks = {},
 ): Promise<FileResult> {
   const today = localDay(now);
   const range = resolveRange(params, today);
-  const labels = await loadLabels(runner, hooks.signal);
+  const { labels, account } = await prepare(runner, params, hooks.signal);
   const totals = new Totals();
   const all: Transaction[] = [];
-  await scan(runner, params, range, today, {}, hooks, (t) => {
+  await scan(runner, { account, category: params.category }, range, today, matcher(params), hooks, (t) => {
     totals.add(str(t.currency) ?? "", num(t.amount) ?? 0);
-    all.push(mapTransaction(t, labels));
+    all.push(mapTransaction(t, labels, params.includeSensitive));
   });
   const dir = await mkdtemp(join(tmpdir(), "moneymoney-"));
   const filePath = join(dir, `transactions-${range.from}-to-${range.to}.json`);
@@ -390,11 +531,11 @@ export async function summarizeTransactions(
 ): Promise<SummaryResult> {
   const today = localDay(now);
   const range = resolveRange(params, today);
-  const labels = await loadLabels(runner, hooks.signal);
+  const { labels, account } = await prepare(runner, params, hooks.signal);
   const totals = new Totals();
   const groups = new Totals();
   let count = 0;
-  await scan(runner, params, range, today, params, hooks, (t) => {
+  await scan(runner, { account, category: params.category }, range, today, matcher(params), hooks, (t) => {
     const currency = str(t.currency) ?? "";
     const amount = num(t.amount) ?? 0;
     const tx = mapTransaction(t, labels);

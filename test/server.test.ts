@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { describe, it } from "node:test";
-import { AppleScriptError } from "../src/errors.ts";
+import { MoneyMoneyError } from "../src/errors.ts";
 import { connect, fakeMoneyMoney, tx } from "./helpers.ts";
 
 const now = () => new Date("2026-10-20T10:00:00Z");
@@ -74,17 +74,20 @@ describe("MCP server", () => {
   });
 
   it("passes every tool's result through the SDK's output validation", async () => {
-    const fake = fakeMoneyMoney([tx(1, "2026-10-01", -9.99, { name: "Streaming", categoryUuid: "c-2" })]);
+    const fake = fakeMoneyMoney([
+      tx(1, "2026-10-01", -9.99, { name: "Streaming", categoryUuid: "c-2", accountNumber: "DE02120300000000202051" }),
+    ]);
     const client = await connect({ runner: fake.runner, enableTransfers: true, now });
     const calls: [string, Record<string, unknown>][] = [
       ["export_accounts", { includeSensitive: true }],
       ["export_categories", {}],
       ["export_portfolio", {}],
       ["export_transactions", { limit: 1 }],
-      ["search_transactions", { search: "stream" }],
+      ["search_transactions", { search: "stream", includeSensitive: true }],
       ["summarize_transactions", { groupBy: "category" }],
-      ["export_transactions_to_file", {}],
-      ["create_bank_transfer", { recipientName: "Max", iban: "DE89370400440532013000", amount: 1.5 }],
+      ["export_transactions_to_file", { direction: "out" }],
+      ["create_bank_transfer", { recipientFrom: { id: 1, date: "2026-10-01" }, fromAccount: "Girokonto", amount: 1.5 }],
+      ["create_bank_transfer", { recipientName: "Max", iban: "DE89370400440532013000", fromAccount: "Girokonto", amount: 2.5 }],
     ];
     for (const [name, args] of calls) {
       const result = await client.callTool({ name, arguments: args });
@@ -103,7 +106,7 @@ describe("MCP server", () => {
     await client.close();
 
     const failing = await connect({
-      runner: fakeMoneyMoney([], { fail: new AppleScriptError("Account Foo does not exist.") }).runner,
+      runner: fakeMoneyMoney([], { fail: new MoneyMoneyError("APPLESCRIPT_ERROR", "Account Foo does not exist.") }).runner,
       now,
     });
     const failed = await failing.callTool({ name: "export_transactions", arguments: { account: "Foo" } });
@@ -115,11 +118,30 @@ describe("MCP server", () => {
   it("validates transfers before anything reaches MoneyMoney", async () => {
     const fake = fakeMoneyMoney();
     const client = await connect({ runner: fake.runner, enableTransfers: true, now });
-    const result = await client.callTool({
-      name: "create_bank_transfer",
-      arguments: { iban: "DE00 1234 5678 9012 3456 78", amount: 10 },
-    });
-    assert.equal(result.isError, true);
+    for (const args of [
+      { recipientName: "Max", iban: "DE00370400440532013000", amount: 10 },
+      { recipientFrom: { id: 1, date: "2026-10-01" }, iban: "DE89370400440532013000", amount: 10 },
+      { recipientFrom: { id: 1, date: "2026-02-30" }, amount: 10 },
+    ]) {
+      const result = await client.callTool({ name: "create_bank_transfer", arguments: args });
+      assert.equal(result.isError, true, JSON.stringify(args));
+    }
+    assert.equal(fake.calls.length, 0);
+    await client.close();
+  });
+
+  it("refuses unknown arguments instead of silently dropping them", async () => {
+    const fake = fakeMoneyMoney();
+    const client = await connect({ runner: fake.runner, now });
+    for (const [name, args] of [
+      ["search_transactions", { query: "rewe" }],
+      ["export_transactions", { from_date: "2026-01-01" }],
+      ["export_categories", { includeSensitive: true }],
+    ] as const) {
+      const result = await client.callTool({ name, arguments: args });
+      assert.equal(result.isError, true, name);
+      assert.match((result.content as { text: string }[])[0]!.text, /Unrecognized key/, name);
+    }
     assert.equal(fake.calls.length, 0);
     await client.close();
   });

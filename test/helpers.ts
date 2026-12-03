@@ -2,7 +2,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { build, type PlistValue } from "plist";
 import type { ScriptRunner } from "../src/applescript.ts";
 import { daysIn } from "../src/dates.ts";
-import { AppleScriptError, ResultTooLargeError } from "../src/errors.ts";
+import { MoneyMoneyError } from "../src/errors.ts";
 import { createServer, type ServerOptions } from "../src/server.ts";
 
 const xml = (value: unknown): string => build(value as PlistValue);
@@ -86,7 +86,10 @@ export interface RawTx {
   categoryUuid?: string;
   accountUuid?: string;
   accountNumber?: string;
+  bankCode?: string;
   endToEndReference?: string;
+  mandateReference?: string;
+  creditorId?: string;
   booked?: boolean;
   checkmark?: boolean;
   comment?: string;
@@ -155,9 +158,25 @@ export interface FakeOptions {
   maxWindowDays?: number;
 }
 
+/** UUIDs of the accounts a selector stands for: the account itself, or every account below a group. */
+function accountsFor(accounts: object[], selector: string): Set<string> {
+  const list = accounts as { uuid?: string; group?: boolean; indentation?: number }[];
+  const start = list.findIndex((a) => a.uuid === selector);
+  const found = list[start];
+  if (!found) return new Set();
+  if (!found.group) return new Set([selector]);
+  const members = new Set<string>();
+  for (const a of list.slice(start + 1)) {
+    if ((a.indentation ?? 0) <= (found.indentation ?? 0)) break;
+    if (!a.group && a.uuid) members.add(a.uuid);
+  }
+  return members;
+}
+
 /**
  * A stand-in for osascript + MoneyMoney. It answers export commands from
  * the fixtures, applying the date and account filters MoneyMoney applies.
+ * Accounts are matched by UUID only, as the server always sends UUIDs for the accounts it knows.
  */
 export function fakeMoneyMoney(transactions: RawTx[] = [], options: FakeOptions = {}): FakeMoneyMoney {
   const calls: FakeMoneyMoney["calls"] = [];
@@ -171,7 +190,7 @@ export function fakeMoneyMoney(transactions: RawTx[] = [], options: FakeOptions 
     if (script.includes("export accounts")) return xml(options.accounts ?? ACCOUNTS);
     if (script.includes("export categories")) return xml(CATEGORIES);
     // Like MoneyMoney: these exports fail without `as` and, for transactions, `from date`.
-    const missing = () => new AppleScriptError("Some parameter is missing for export transactions.");
+    const missing = () => new MoneyMoneyError("APPLESCRIPT_ERROR", "Some parameter is missing for export transactions.");
     if (script.includes("export portfolio")) {
       if (!script.includes('as "plist"')) throw missing();
       return xml({ creator: "Test", portfolio: POSITIONS });
@@ -181,12 +200,13 @@ export function fakeMoneyMoney(transactions: RawTx[] = [], options: FakeOptions 
       if (from === undefined || !script.includes('as "plist"')) throw missing();
       const to = value("to date") ?? "9999-12-31";
       if (options.maxWindowDays !== undefined && daysIn({ from, to }) > options.maxWindowDays) {
-        throw new ResultTooLargeError();
+        throw new MoneyMoneyError("RESULT_TOO_LARGE");
       }
       const account = value("from account");
+      const members = account === undefined ? undefined : accountsFor(options.accounts ?? ACCOUNTS, account);
       const list = transactions.filter((t) => {
         const d = t.bookingDate.toISOString().slice(0, 10);
-        return d >= from && d <= to && (!account || t.accountUuid === account);
+        return d >= from && d <= to && (!members || members.has(t.accountUuid ?? ""));
       });
       // Oldest first, to make sure the server sorts by itself.
       list.sort((a, b) => a.bookingDate.getTime() - b.bookingDate.getTime());

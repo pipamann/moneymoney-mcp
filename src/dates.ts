@@ -71,9 +71,15 @@ export interface DayRange {
   to: string;
 }
 
+/** First day of the `years` years that end on `end` (inclusive). */
+export function yearsBefore(end: string, years: number): string {
+  // Step past the end first: going back from Feb 29 would otherwise land on Mar 1 and skip a day.
+  return addYears(addDays(end, 1), -years);
+}
+
 /** The window of `years` years that ends on `end` (inclusive) and does not start before `floor`. */
 export function windowEndingOn(end: string, years: number, floor: string): DayRange {
-  const start = addDays(addYears(end, -years), 1);
+  const start = yearsBefore(end, years);
   return { from: start > floor ? start : floor, to: end };
 }
 

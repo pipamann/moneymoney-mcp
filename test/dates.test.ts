@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { addDays, addYears, daysIn, formatDay, formatTimestamp, isValidDay, localDay, windowEndingOn } from "../src/dates.ts";
+import { addDays, addYears, daysIn, formatDay, formatTimestamp, isValidDay, localDay, windowEndingOn, yearsBefore } from "../src/dates.ts";
 
 describe("isValidDay", () => {
   it("accepts real dates only", () => {
@@ -38,7 +38,13 @@ describe("windowEndingOn / daysIn", () => {
   it("covers one year back from the end day, not before the floor", () => {
     assert.deepEqual(windowEndingOn("2026-10-20", 1, "2000-01-01"), { from: "2025-10-21", to: "2026-10-20" });
     assert.deepEqual(windowEndingOn("2026-10-20", 4, "2024-01-01"), { from: "2024-01-01", to: "2026-10-20" });
-    assert.deepEqual(windowEndingOn("2024-02-29", 1, "2000-01-01"), { from: "2023-03-02", to: "2024-02-29" });
+    assert.deepEqual(windowEndingOn("2024-02-29", 1, "2000-01-01"), { from: "2023-03-01", to: "2024-02-29" });
+  });
+
+  it("leaves no gap between consecutive windows around February 29", () => {
+    assert.equal(yearsBefore("2024-02-29", 1), "2023-03-01");
+    assert.equal(yearsBefore("2025-02-28", 1), "2024-03-01");
+    assert.equal(addDays(yearsBefore("2025-02-28", 1), -1), "2024-02-29", "the next window ends on the leap day");
   });
 
   it("counts both ends", () => {

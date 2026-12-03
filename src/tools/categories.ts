@@ -88,6 +88,6 @@ export function categoryPaths(raw: RawCategory[]): Map<string, string> {
   return paths;
 }
 
-export async function exportCategories(runner: ScriptRunner): Promise<CategoriesResult> {
-  return { categories: buildCategoryTree(await loadCategories(runner)) };
+export async function exportCategories(runner: ScriptRunner, signal?: AbortSignal): Promise<CategoriesResult> {
+  return { categories: buildCategoryTree(await loadCategories(runner, signal)) };
 }

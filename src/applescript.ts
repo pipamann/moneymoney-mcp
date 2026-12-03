@@ -1,19 +1,13 @@
 import { execFile, type ExecFileException } from "node:child_process";
-import {
-  AppNotFoundError,
-  AppNotRunningError,
-  AppleScriptError,
-  AutomationDeniedError,
-  CancelledError,
-  DatabaseLockedError,
-  type MoneyMoneyError,
-  ResultTooLargeError,
-  TimeoutError,
-  UnsupportedPlatformError,
-} from "./errors.ts";
+import { MoneyMoneyError } from "./errors.ts";
 
 const OSASCRIPT = "/usr/bin/osascript";
-const TIMEOUT_MS = 30_000;
+/**
+ * MoneyMoney answers one Apple Event at a time, for every app and session on the
+ * Mac, so a request may first wait for someone else's export. Two minutes is also
+ * AppleScript's own limit for one Apple Event (error -1712).
+ */
+const TIMEOUT_MS = 120_000;
 const MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 
 /**
@@ -39,7 +33,7 @@ export type CommandParam = readonly [keyword: string, value: string | number | u
 function numberLiteral(value: number): string {
   const text = String(value);
   if (!Number.isFinite(value) || !/^-?\d+(\.\d+)?$/.test(text)) {
-    throw new AppleScriptError(`Refusing to pass ${text} to MoneyMoney as a number.`);
+    throw new MoneyMoneyError("APPLESCRIPT_ERROR", `Refusing to pass ${text} to MoneyMoney as a number.`);
   }
   return text;
 }
@@ -97,24 +91,26 @@ export function classifyError(
   error: Pick<ExecFileException, "code" | "killed">,
   stderr: string,
 ): MoneyMoneyError {
-  if (error.code === "ENOENT") return new UnsupportedPlatformError();
-  if (error.code === "ABORT_ERR") return new CancelledError();
+  if (error.code === "ENOENT") return new MoneyMoneyError("UNSUPPORTED_PLATFORM");
+  if (error.code === "ABORT_ERR") return new MoneyMoneyError("CANCELLED");
   // Checked before `killed`: Node also kills the child when the buffer overflows.
-  if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return new ResultTooLargeError();
-  if (error.killed) return new TimeoutError(TIMEOUT_MS / 1000);
+  if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return new MoneyMoneyError("RESULT_TOO_LARGE");
+  if (error.killed) return new MoneyMoneyError("TIMEOUT");
 
   const message = extractErrorMessage(stderr);
   if (/\(-1743\)|not authori[sz]ed to send apple events/i.test(stderr)) {
-    return new AutomationDeniedError();
+    return new MoneyMoneyError("AUTOMATION_DENIED");
   }
   // -600: application isn't running, -609: connection is invalid (app quit mid-call)
-  if (/\((-600|-609)\)/.test(stderr)) return new AppNotRunningError();
+  if (/\((-600|-609)\)/.test(stderr)) return new MoneyMoneyError("APP_NOT_RUNNING");
+  // -1712: AppleScript gave up waiting for MoneyMoney's answer.
+  if (/\(-1712\)/.test(stderr)) return new MoneyMoneyError("TIMEOUT");
   if (/^locked database\b|\bdatabase is locked\b/i.test(message)) {
-    return new DatabaseLockedError();
+    return new MoneyMoneyError("DATABASE_LOCKED");
   }
   // Without MoneyMoney's dictionary its commands do not compile.
-  if (/syntax error:.*\((-2740|-2741)\)/s.test(stderr)) return new AppNotFoundError();
-  return new AppleScriptError(message);
+  if (/syntax error:.*\((-2740|-2741)\)/s.test(stderr)) return new MoneyMoneyError("APP_NOT_FOUND");
+  return new MoneyMoneyError("APPLESCRIPT_ERROR", message);
 }
 
 /**
@@ -142,7 +138,7 @@ export const runAppleScript: ScriptRunner = (script, args, signal) =>
       new Promise<string>((resolve, reject) => {
         // A request cancelled while it waited in the queue must not run at all.
         if (signal?.aborted) {
-          reject(new CancelledError());
+          reject(new MoneyMoneyError("CANCELLED"));
           return;
         }
         execFile(

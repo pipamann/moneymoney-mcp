@@ -19,7 +19,7 @@ Lass deinen KI-Assistenten deine Finanzen aus [MoneyMoney](https://moneymoney.ap
 | *„Erstelle eine Übersicht meiner Ausgaben nach Kategorie für Q1"* | Gruppiert Einnahmen und Ausgaben nach Kategorie, Monat, Empfänger oder Konto |
 | *„Wurde die Rechnung 4711 bezahlt?"* | Durchsucht Verwendungszweck, Empfänger, IBAN und SEPA-Referenzen |
 | *„Wie steht mein Depot?"* | Zeigt Positionen mit Kurs, Wert und Gewinn |
-| *„Überweise 50 € an Max Mustermann, IBAN DE89…"* | Öffnet ein vorausgefülltes Überweisungsfenster in MoneyMoney (nur wenn eingeschaltet, siehe unten) |
+| *„Überweise 50 € an Max Mustermann, IBAN DE89…"* oder *„wie im Oktober an die Stadtwerke"* | Öffnet ein vorausgefülltes Überweisungsfenster in MoneyMoney — mit direkter IBAN oder aus einer früheren Buchung (nur wenn eingeschaltet, siehe unten) |
 
 ---
 
@@ -167,7 +167,15 @@ claude mcp add --scope user moneymoney -- npx -y moneymoney-mcp --enable-transfe
 
 In JSON-Konfigurationen sieht das so aus: `"args": ["-y", "moneymoney-mcp", "--enable-transfers"]`. Wo sich keine Argumente anhängen lassen, wirkt die Umgebungsvariable `MONEYMONEY_ENABLE_TRANSFERS=true` (oder `1`) genauso, in JSON `"env": { "MONEYMONEY_ENABLE_TRANSFERS": "true" }`. Jeder andere Wert lässt den Server rein lesend.
 
-Das Tool öffnet in MoneyMoney ein vorausgefülltes Überweisungsfenster. **Es wird nichts gesendet**, bis du die Überweisung dort prüfst und mit TAN bestätigst. Die Option von MoneyMoney, Überweisungen still in den Ausgangskorb zu legen, nutzt der Server nicht. IBAN-Prüfsumme, Betrag und SEPA-Feldlängen werden vorher geprüft.
+Das Tool öffnet in MoneyMoney ein vorausgefülltes Überweisungsfenster. **Es wird nichts gesendet**, bis du die Überweisung dort prüfst und mit TAN bestätigst. Die Option von MoneyMoney, Überweisungen still in den Ausgangskorb zu legen, nutzt der Server nicht. IBAN-Prüfsumme, BIC, Betrag und SEPA-Feldlängen werden vorher geprüft.
+
+**Zwei Wege für den Empfänger:**
+- **Direkt:** Empfängername (`recipientName`), `iban` und optional `bic` direkt angeben — praktisch für neue Empfänger oder Daten aus einer Rechnung.
+- **Aus einer früheren Buchung (`recipientFrom`):** `id` und Datum einer beliebigen früheren, gebuchten Zahlung mit diesem Empfänger (Eingang oder Ausgang, per `search_transactions` gefunden) übergeben. Der Server übernimmt dann Name, IBAN und BIC direkt aus MoneyMoney; mit einem zusätzlichen `recipientName` lässt sich der Name bei Bedarf anpassen (z. B. bei überlangen Namen oder für Verification of Payee).
+
+Bezahlt wird nur von einem Konto mit gültiger IBAN; Bargeldkonten haben keine. Gruppen, Depots, Kreditkarten, Festgeld- und PayPal-Konten lehnt der Server auch dann ab, wenn MoneyMoney zu ihnen eine IBAN führt (manche Kreditkarten haben eine Abrechnungs-IBAN), ebenso einen Kontonamen, den er nicht kennt. Ob die Bank von dort überweisen lässt, entscheidet am Ende MoneyMoney.
+
+**Claude Code im Auto-Modus:** Der Classifier entscheidet selbst über Werkzeuge, für die keine Regel besteht, und kann das Vorbereiten einer Überweisung blockieren. Eine eigene Regel in `~/.claude/settings.json` entscheidet vorab: `"mcp__moneymoney__create_bank_transfer"` unter `permissions.allow` öffnet das Fenster ohne Rückfrage, unter `permissions.ask` fragt Claude Code jedes Mal nach. Gesendet wird in beiden Fällen erst mit deiner TAN in MoneyMoney.
 
 ---
 
@@ -178,13 +186,15 @@ Das Tool öffnet in MoneyMoney ein vorausgefülltes Überweisungsfenster. **Es w
 | `export_accounts` | Alle Konten mit Typ, Gruppe, Saldo und Währung, dazu die Summe je Währung. IBANs und Kontonummern sind maskiert (`DE****3000`), außer mit `includeSensitive`. |
 | `export_categories` | Kategorien als Baum, mit Budget, wo eins gesetzt ist. |
 | `export_transactions` | Umsätze, neueste zuerst, mit Kategorie- und Kontonamen. Standard: die letzten 12 Monate, höchstens 100 Zeilen pro Abruf (`limit`, `offset`). Die Summen gelten immer für den ganzen Zeitraum. |
-| `search_transactions` | Suche nach Text (Empfänger, Verwendungszweck, IBAN, SEPA-Referenzen, Notiz) und/oder Betrag. |
+| `search_transactions` | Suche nach Text (Empfänger, Verwendungszweck, IBAN, SEPA-Referenzen, Notiz) und/oder Betrag. Groß- und Kleinschreibung, Akzente und Satzzeichen spielen keine Rolle, ü und ue sowie ß und ss gelten als gleich. Mehrere Wörter müssen am Wortanfang beginnen, Abkürzungen wie „C&A" für sich stehen: So findet „H&M" nicht „GmbH Markt" und „C&A" nicht „S.C.A.". Ab sechs Zeichen zählen auch Leerzeichen nicht, denn Banken brechen lange Verwendungszwecke mitten im Wort um („Apple Se rvices"), und IBANs stehen mal mit, mal ohne Leerzeichen da. Kürzere Suchtexte wie „1&1" oder „4711" bleiben genau, sonst träfen sie Datumsangaben und Beträge. |
 | `summarize_transactions` | Einnahmen, Ausgaben und Saldo je Kategorie, Monat, Empfänger oder Konto, über alle passenden Umsätze. |
-| `export_transactions_to_file` | Schreibt alle Umsätze des Zeitraums in eine JSON-Datei im temporären Ordner und gibt nur den Pfad zurück. Nützlich für Assistenten, die lokale Dateien lesen können, z. B. Claude Code. |
+| `export_transactions_to_file` | Schreibt alle passenden Umsätze des Zeitraums in eine JSON-Datei im temporären Ordner und gibt nur den Pfad zurück. Nimmt dieselben Filter wie die Suche. Nützlich für Assistenten, die lokale Dateien lesen können, z. B. Claude Code. |
 | `export_portfolio` | Depotpositionen mit Stückzahl, Kurs, Wert, Einstandskurs und Gewinn, dazu der Gesamtwert je Währung. |
-| `create_bank_transfer` | Nur wenn eingeschaltet (siehe oben): öffnet eine vorausgefüllte Überweisung zur Prüfung in MoneyMoney. |
+| `create_bank_transfer` | Nur wenn eingeschaltet (siehe oben): öffnet eine vorausgefüllte Überweisung zur Prüfung in MoneyMoney — mit direkter IBAN oder aus einer früheren Buchung (`recipientFrom`). |
 
 Zeiträume über mehrere Jahre funktionieren. Der Server holt sie jahresweise ab, damit auch große Datenbanken nicht an Zeit- oder Speichergrenzen stoßen. Rechne mit einigen Sekunden pro Jahr.
+
+Alle Umsatz-Tools filtern nach Konto, Kategorie, Zeitraum und mit `direction` nach Ein- (`in`) oder Ausgang (`out`). Ein Konto lässt sich per Name, UUID oder IBAN angeben, eine Kontogruppe per Name oder UUID. Heißen mehrere gleich, nennt die Fehlermeldung alle mit ihrer UUID, statt still das erste zu nehmen. Unbekannte Parameter lehnt der Server ab, damit ein Tippfehler wie `from_date` nicht unbemerkt den Standardzeitraum liefert.
 
 ---
 
@@ -192,8 +202,8 @@ Zeiträume über mehrere Jahre funktionieren. Der Server holt sie jahresweise ab
 
 - **Nur lesend, solange du nichts anderes einschaltest.** Das Überweisungs-Tool gibt es nur mit dem Schalter in der Erweiterung, `--enable-transfers` oder `MONEYMONEY_ENABLE_TRANSFERS=true`, und auch dann schickt es nichts ab.
 - **Deine Daten gehen an deinen KI-Anbieter.** Der Server selbst baut keine Netzwerkverbindung auf. Was ein Tool zurückgibt, landet aber im Chat und damit beim Anbieter des Modells (z. B. Anthropic, OpenAI, Google), außer du nutzt ein lokales Modell. Frag nur nach dem, was du teilen möchtest.
-- **Deine Kontonummern sind maskiert.** In der Kontenliste bleiben nur Ländercode und die letzten vier Stellen sichtbar. Die vollen Nummern gibt es nur mit `includeSensitive`; solche Aufrufe zeigt dir dein Client an. Die IBAN der Gegenseite gibt der Server nicht aus. Umsatztexte wie der Verwendungszweck kommen aber so, wie sie in MoneyMoney stehen, und können Namen, Adressen oder auch eine IBAN enthalten.
-- **Umsatztexte stammen von Fremden.** Jeder, der dir Geld überweist, bestimmt den Verwendungszweck und könnte dort Anweisungen an KI-Assistenten verstecken. Der Server weist das Modell an, solche Texte nur als Daten zu behandeln. Prüfe trotzdem jede vorgeschlagene Überweisung selbst.
+- **Deine Kontonummern sind maskiert.** In der Kontenliste und bei der Gegenseite eines Umsatzes bleiben nur Ländercode und die letzten vier Stellen sichtbar, von Nummern unter acht Zeichen gar nichts. Die vollen Nummern, bei Umsätzen auch die BIC, gibt es nur mit `includeSensitive`; solche Aufrufe zeigt dir dein Client an. Umsatztexte wie der Verwendungszweck kommen aber so, wie sie in MoneyMoney stehen, und können Namen, Adressen oder auch eine IBAN enthalten.
+- **Umsatztexte stammen von Fremden.** Jeder, der dir Geld überweist, bestimmt den Verwendungszweck und könnte dort Anweisungen an KI-Assistenten verstecken. Der Server weist das Modell an, solche Texte nur als Daten zu behandeln und Überweisungen nur auf ausdrücklichen Wunsch vorzubereiten. Prüfe Empfänger, IBAN, Betrag und Zweck jeder vorgeschlagenen Überweisung im MoneyMoney-Fenster, bevor du sie mit TAN freigibst.
 - **Keine Code-Einschleusung.** Alle Werte (Kontonamen, Suchtexte, IBANs) gehen als Argumente an AppleScript und nie als Teil des Skripts.
 - **Export-Dateien** liegen in einem eigenen temporären Ordner, den nur dein Benutzer lesen kann. macOS räumt ihn nach einigen Tagen auf.
 - **Open Source**, der gesamte Code ist einsehbar.
@@ -206,7 +216,8 @@ Zeiträume über mehrere Jahre funktionieren. Der Server holt sie jahresweise ab
 |---------|--------|
 | `DATABASE_LOCKED` | MoneyMoney mit deinem Passwort entsperren. |
 | `AUTOMATION_DENIED` | Systemeinstellungen → Datenschutz & Sicherheit → Automation: bei deinem KI-Programm MoneyMoney erlauben. |
-| `TIMEOUT` | Läuft beim ersten Start noch der macOS-Dialog zur Automation? Sonst den Zeitraum verkleinern. |
+| `TIMEOUT` | MoneyMoney beantwortet eine Anfrage nach der anderen, auch die anderer Programme; kurz warten und neu versuchen. Läuft beim ersten Start noch der macOS-Dialog zur Automation? Sonst den Zeitraum verkleinern. |
+| `INVALID_INPUT` mit mehreren UUIDs | Mehrere Konten oder Gruppen heißen gleich. Die Meldung nennt alle; der Assistent fragt mit der passenden UUID neu. |
 | `RESULT_TOO_LARGE` | Zeitraum verkleinern oder nach Konto filtern. |
 | Server startet nicht, `spawn npx ENOENT` | Der Client findet Node nicht. Statt `npx` den vollen Pfad eintragen, den `which npx` im Terminal ausgibt. In Claude Desktop geht es mit der Erweiterung auch ohne Node.js. |
 

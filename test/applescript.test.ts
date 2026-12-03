@@ -104,6 +104,10 @@ describe("classifyError", () => {
     );
   });
 
+  it("maps AppleScript's own Apple Event timeout to TIMEOUT", () => {
+    assert.equal(classifyError(failed, "execution error: MoneyMoney got an error: AppleEvent timed out. (-1712)").code, "TIMEOUT");
+  });
+
   it("maps buffer overflow, timeout and missing osascript", () => {
     assert.equal(classifyError({ code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", killed: true }, "").code, "RESULT_TOO_LARGE");
     assert.equal(classifyError({ code: null, killed: true }, "").code, "TIMEOUT");

@@ -4,11 +4,12 @@ import { dirname } from "node:path";
 import { describe, it } from "node:test";
 import {
   exportTransactionsToFile,
+  fold,
   listTransactions,
   resolveRange,
   summarizeTransactions,
 } from "../src/tools/transactions.ts";
-import { day, type FakeMoneyMoney, fakeMoneyMoney, tx } from "./helpers.ts";
+import { ACCOUNTS, day, type FakeMoneyMoney, fakeMoneyMoney, tx } from "./helpers.ts";
 
 const NOW = new Date("2026-10-20T10:00:00Z");
 const TODAY = "2026-10-20";
@@ -43,6 +44,10 @@ describe("resolveRange", () => {
 
   it("keeps the recent months when toDate is in the future", () => {
     assert.deepEqual(resolveRange({ toDate: "2027-10-20" }, TODAY), { from: "2025-10-21", to: "2027-10-20" });
+  });
+
+  it("does not skip a day when today is February 29", () => {
+    assert.deepEqual(resolveRange({}, "2024-02-29"), { from: "2023-03-01", to: "2024-02-29" });
   });
 
   it("explains a future fromDate instead of returning nothing", () => {
@@ -169,9 +174,231 @@ describe("listTransactions", () => {
     const cancelled = fakeMoneyMoney(TRANSACTIONS);
     await assert.rejects(
       listTransactions(cancelled.runner, { ...base, fromDate: "2024-01-01" }, NOW, { signal: controller.signal }),
-      /stopped/,
+      { code: "CANCELLED" },
     );
     assert.equal(cancelled.calls.length, 0, "not even the account and category lists are read");
+  });
+});
+
+describe("search", () => {
+  const PEOPLE = [
+    tx(51, "2026-09-01", -10, { name: "Müller GmbH" }),
+    tx(52, "2026-09-02", -20, { name: "MUELLER BAU" }),
+    tx(53, "2026-09-03", -30, { name: "Café Zoë", purpose: "Rechnung Nr. 2026/0815" }),
+    tx(54, "2026-09-04", -40, { name: "Foo", purpose: "Bar" }),
+    tx(55, "2026-09-05", -50, { name: "Strauß & Söhne" }),
+    tx(56, "2026-09-06", 60, { name: "Erstattung", purpose: "Preis €€" }),
+  ];
+  const ids = async (search: string) =>
+    (await listTransactions(fakeMoneyMoney(PEOPLE).runner, { ...base, search }, NOW)).transactions.map((t) => t.id);
+
+  it("folds case, umlauts, accents and punctuation", async () => {
+    assert.equal(fold("Strauß & Söhne"), "strauss soehne");
+    assert.equal(fold("Café Zoë"), "cafe zoe");
+    assert.deepEqual(await ids("müller"), [52, 51]);
+    assert.deepEqual(await ids("Mueller"), [52, 51]);
+    assert.deepEqual(await ids("cafe zoe"), [53]);
+    assert.deepEqual(await ids("strauss & soehne"), [55]);
+    assert.deepEqual(await ids("2026-0815"), [53]);
+    assert.deepEqual(await ids("20260815"), [53]);
+  });
+
+  it("matches inside one field only", async () => {
+    assert.deepEqual(await ids("foo bar"), []);
+  });
+
+  it("falls back to the raw text when less than two characters are left after folding", async () => {
+    assert.deepEqual(await ids("€€"), [56]);
+    const rows = [tx(71, "2026-09-01", -1, { name: "C++ Kurs" }), tx(72, "2026-09-02", -1, { name: "Cafe" })];
+    const found = await listTransactions(fakeMoneyMoney(rows).runner, { ...base, search: "C++" }, NOW);
+    assert.deepEqual(found.transactions.map((t) => t.id), [71]);
+  });
+
+  it("starts searches of several words at a word, so short names stay precise", async () => {
+    const rows = [
+      tx(81, "2026-09-01", -1, { name: "H&M Berlin" }),
+      tx(82, "2026-09-02", -1, { name: "H & M Hennes" }),
+      tx(83, "2026-09-03", -1, { name: "REWE GmbH Markt" }),
+      tx(84, "2026-09-04", -1, { name: "E.ON SE" }),
+      tx(85, "2026-09-05", -1, { purpose: "Miete online" }),
+      tx(86, "2026-09-06", -1, { purpose: "Datum 01.09." }),
+      tx(87, "2026-09-07", -1, { name: "Kaufland" }),
+      tx(88, "2026-09-08", -1, { name: "Amazon Payments Europe S.C.A." }),
+      tx(89, "2026-09-09", -1, { name: "C & A Mode GmbH" }),
+      tx(90, "2026-09-10", -1, { name: "C. Abel" }),
+    ];
+    const find = async (search: string) =>
+      (await listTransactions(fakeMoneyMoney(rows).runner, { ...base, search }, NOW)).transactions.map((t) => t.id);
+    assert.deepEqual(await find("H&M"), [82, 81]);
+    assert.deepEqual(await find("E.ON"), [84]);
+    assert.deepEqual(await find("A.T.U"), []);
+    assert.deepEqual(await find("C&A"), [89], "not S.C.A. or C. Abel");
+    assert.deepEqual(await find("S.C.A."), [88]);
+    assert.deepEqual(await find("land"), [87], "one word still matches inside a word");
+  });
+
+  it("ignores spaces in longer text, still from a word start, and leaves short codes exact", async () => {
+    const rows = [
+      tx(101, "2026-09-01", -1, { name: "H&M, 1. OG" }),
+      tx(102, "2026-09-02", -1, { name: "Untermiete 1000" }),
+      tx(103, "2026-09-03", -1, { purpose: "Rechnung INV-4711 vom 11.10." }),
+      tx(104, "2026-09-04", -1, { purpose: "Euro 20, Jan 26, 13 Monate" }),
+      tx(105, "2026-09-05", -1, { name: "1&1 Telecom GmbH" }),
+      tx(106, "2026-09-06", -1, { name: "O2 Telefonica" }),
+      tx(107, "2026-09-07", -1, { name: "N26 Bank" }),
+      tx(108, "2026-09-08", -1, { name: "PayPal Europe", purpose: "PP.3946.PP . Apple Se rvices, Ihr Einkauf" }),
+      tx(109, "2026-09-09", -1, { purpose: "Betrag 47,11 EUR" }),
+      tx(110, "2026-09-10", -1, { purpose: "Dauerauftrag ab 1.1.2026" }),
+      tx(111, "2026-09-11", 1, { purpose: "1,1 Prozent Zinsen" }),
+      tx(112, "2026-09-12", -1, { purpose: "Abrechnung 11.12.2026" }),
+      tx(113, "2026-09-13", -1, { purpose: "Mandat 123456" }),
+    ];
+    const find = async (search: string) =>
+      (await listTransactions(fakeMoneyMoney(rows).runner, { ...base, search }, NOW)).transactions.map((t) => t.id);
+    assert.deepEqual(await find("H&M"), [101], "a number next to an abbreviation");
+    assert.deepEqual(await find("Miete 1"), []);
+    assert.deepEqual(await find("Miete 1000"), [], "spaces left out, but still from a word start");
+    assert.deepEqual(await find("untermiete1000"), [102]);
+    assert.deepEqual(await find("INV4711"), [103]);
+    assert.deepEqual(await find("4711"), [103], "not the amount 47,11");
+    assert.deepEqual(await find("Apple Services"), [108], "banks break lines in the middle of a word");
+    assert.deepEqual(await find("Services"), [108]);
+    assert.deepEqual(await find("1&1"), [105], "not 4711, the dates 11.10. and 1.1.2026 or 1,1 Prozent");
+    assert.deepEqual(await find("1.1"), [110], "as typed, but not inside 11.12.2026");
+    assert.deepEqual(await find("1 2 3 4 5 6"), [113], "six characters and more ignore spaces");
+    assert.deepEqual(await find("O2"), [106], "not Euro 20");
+    assert.deepEqual(await find("N26"), [107], "not Jan 26");
+    assert.deepEqual(await find("3M"), [], "not 13 Monate");
+  });
+
+  it("does not find the hidden NOTPROVIDED placeholder", async () => {
+    const rows = [tx(91, "2026-09-01", -1, { name: "Versicherung", endToEndReference: "NOTPROVIDED" })];
+    const found = await listTransactions(fakeMoneyMoney(rows).runner, { ...base, search: "provided" }, NOW);
+    assert.deepEqual(found.transactions, []);
+  });
+
+  it("filters by direction", async () => {
+    const run = (direction: "in" | "out") =>
+      listTransactions(fakeMoneyMoney(PEOPLE).runner, { ...base, direction }, NOW).then((r) => r.transactions.map((t) => t.id));
+    assert.deepEqual(await run("in"), [56]);
+    assert.deepEqual(await run("out"), [55, 54, 53, 52, 51]);
+  });
+});
+
+describe("transaction fields", () => {
+  const SEPA = [
+    tx(61, "2026-09-01", -29.99, {
+      name: "Mobilfunk AG",
+      accountNumber: "DE02120300000000202051",
+      bankCode: "BYLADEM1001",
+      endToEndReference: "NOTPROVIDED",
+      mandateReference: "M-12345",
+      creditorId: "DE98ZZZ09999999999",
+    }),
+    tx(62, "2026-09-02", -5, { accountUuid: "a-404", endToEndReference: "E2E-1" }),
+  ];
+
+  it("masks the counterparty IBAN unless includeSensitive, and drops NOTPROVIDED", async () => {
+    const { runner } = fakeMoneyMoney(SEPA);
+    const [masked] = (await listTransactions(runner, base, NOW)).transactions.slice(1);
+    assert.equal(masked!.counterpartyAccount, "DE****2051");
+    assert.equal(masked!.counterpartyBic, undefined);
+    assert.equal(masked!.endToEndReference, undefined);
+    assert.equal(masked!.mandateReference, "M-12345");
+    assert.equal(masked!.creditorId, "DE98ZZZ09999999999");
+
+    const [full] = (await listTransactions(runner, { ...base, includeSensitive: true }, NOW)).transactions.slice(1);
+    assert.equal(full!.counterpartyAccount, "DE02120300000000202051");
+    assert.equal(full!.counterpartyBic, "BYLADEM1001");
+  });
+
+  it("masks counterparty identifiers with few digits too, and shows no bank code as BIC", async () => {
+    const rows = [
+      tx(63, "2026-09-03", -1, { accountNumber: "RO49AAAAAAAAAAAAAAAAAAAA", bankCode: "37040044" }),
+      tx(64, "2026-09-02", -1, { accountNumber: "AB1234" }),
+    ];
+    const { runner } = fakeMoneyMoney(rows);
+    const [masked, short] = (await listTransactions(runner, base, NOW)).transactions;
+    assert.equal(masked!.counterpartyAccount, "RO****AAAA");
+    assert.equal(short!.counterpartyAccount, "****");
+    const [full] = (await listTransactions(runner, { ...base, includeSensitive: true }, NOW)).transactions;
+    assert.equal(full!.counterpartyBic, undefined, "37040044 is a German bank code, not a BIC");
+  });
+
+  it("leaves booked out when MoneyMoney gives no status, as the transfer tool does not guess either", async () => {
+    const row = tx(65, "2026-09-03", -1);
+    delete row.booked;
+    const [t] = (await listTransactions(fakeMoneyMoney([row]).runner, base, NOW)).transactions;
+    assert.equal(t!.booked, undefined);
+  });
+
+  it("shows the account UUID when the account is not in MoneyMoney's list", async () => {
+    const [unknown] = (await listTransactions(fakeMoneyMoney(SEPA).runner, base, NOW)).transactions;
+    assert.equal(unknown!.account, "a-404");
+    assert.equal(unknown!.endToEndReference, "E2E-1");
+  });
+
+  it("rounds sums to 8 decimals, enough for Bitcoin", async () => {
+    const coins = [
+      tx(71, "2026-09-01", 0.00012345, { currency: "BTC" }),
+      tx(72, "2026-09-02", 0.00000001, { currency: "BTC" }),
+      tx(73, "2026-09-03", 0.1, {}),
+      tx(74, "2026-09-04", 0.2, {}),
+    ];
+    const { totals } = await listTransactions(fakeMoneyMoney(coins).runner, base, NOW);
+    assert.deepEqual(
+      totals.map((t) => [t.currency, t.income]),
+      [
+        ["EUR", 0.3],
+        ["BTC", 0.00012346],
+      ],
+    );
+  });
+});
+
+describe("account selection", () => {
+  const twins = [
+    { name: "Privat", group: true, indentation: 0, uuid: "g-1", balance: [] },
+    { name: "PayPal", group: false, indentation: 1, uuid: "p-1", accountNumber: "max@example.com", balance: [] },
+    { name: "Firma", group: true, indentation: 0, uuid: "g-2", balance: [] },
+    { name: "PayPal", group: false, indentation: 1, uuid: "p-2", accountNumber: "info@firma.de", balance: [] },
+    { name: "Girokonto", group: false, indentation: 1, uuid: "a-1", accountNumber: "DE89370400440532013000", balance: [] },
+  ];
+  const DATA = [tx(91, "2026-09-01", -1, { accountUuid: "p-1" }), tx(92, "2026-09-02", -2, { accountUuid: "a-1" })];
+  const exportsOf = (calls: FakeMoneyMoney["calls"]) =>
+    calls.filter((c) => c.script.includes("export transactions")).map((c) => c.args[0]);
+
+  it("sends the UUID of the one account or group a name, label or IBAN stands for", async () => {
+    for (const [selector, uuid] of [
+      ["girokonto", "a-1"],
+      ["DE89 3704 0044 0532 0130 00", "a-1"],
+      ["Firma", "g-2"],
+      ["PayPal (****.com)", "p-1"],
+      ["P-2", "p-2"],
+    ]) {
+      const { runner, calls } = fakeMoneyMoney(DATA, { accounts: twins });
+      await listTransactions(runner, { ...base, account: selector }, NOW);
+      assert.deepEqual(exportsOf(calls), [uuid], selector);
+    }
+  });
+
+  it("lists the candidates when a name is ambiguous", async () => {
+    const { runner, calls } = fakeMoneyMoney(DATA, { accounts: twins });
+    await assert.rejects(listTransactions(runner, { ...base, account: "PayPal" }, NOW), {
+      code: "INVALID_INPUT",
+      message: /"PayPal" matches 2 .*uuid p-1.*uuid p-2/,
+    });
+    assert.deepEqual(exportsOf(calls), []);
+  });
+
+  it("filters a group by its members and passes unknown selectors through", async () => {
+    const group = fakeMoneyMoney(TRANSACTIONS);
+    const result = await listTransactions(group.runner, { ...base, account: "privat" }, NOW);
+    assert.deepEqual(exportsOf(group.calls), ["g-1"]);
+    assert.ok(result.totalCount > 0);
+    const unknown = fakeMoneyMoney(TRANSACTIONS, { accounts: ACCOUNTS });
+    await listTransactions(unknown.runner, { ...base, account: "Sparbuch" }, NOW);
+    assert.deepEqual(exportsOf(unknown.calls), ["Sparbuch"]);
   });
 });
 
@@ -244,6 +471,22 @@ describe("summarizeTransactions", () => {
 });
 
 describe("exportTransactionsToFile", () => {
+  it("writes only the matching transactions when filtered", async () => {
+    const { runner } = fakeMoneyMoney(TRANSACTIONS);
+    const result = await exportTransactionsToFile(
+      runner,
+      { fromDate: "2024-01-01", toDate: "2026-12-31", search: "vermieterin", direction: "out" },
+      NOW,
+    );
+    const content = JSON.parse(await readFile(result.filePath, "utf8"));
+    assert.deepEqual(
+      content.map((t: { id: number }) => t.id),
+      [7, 3],
+    );
+    assert.equal(content[1].counterpartyAccount, "DE****2051");
+    await rm(dirname(result.filePath), { recursive: true });
+  });
+
   it("writes all transactions of the range to a file only the user can read", async () => {
     const { runner } = fakeMoneyMoney(TRANSACTIONS);
     const result = await exportTransactionsToFile(runner, { fromDate: "2024-01-01", toDate: "2026-12-31" }, NOW);
