@@ -3,7 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as z from "zod";
 import { buildCommand, runCommand, type ScriptRunner } from "../applescript.ts";
-import { addDays, type DayRange, daySchema, daysIn, formatDay, localDay, windowEndingOn, yearsBefore } from "../dates.ts";
+import {
+  addDays,
+  type DayRange,
+  daySchema,
+  daysIn,
+  formatDay,
+  localDay,
+  windowEndingOn,
+  yearsBefore,
+} from "../dates.ts";
 import { checkCancelled, invalidInput, MoneyMoneyError } from "../errors.ts";
 import { fromUnits, toUnits } from "../money.ts";
 import { bool, date, dictArray, num, parsePlist, str } from "../plist.ts";
@@ -32,7 +41,9 @@ export const filterShape = {
     .describe("First booking date, YYYY-MM-DD. Default: 12 months before today, or before toDate if that is earlier"),
   toDate: daySchema
     .optional()
-    .describe("Last booking date, YYYY-MM-DD, inclusive. Default: today. Use a future date to include scheduled transactions"),
+    .describe(
+      "Last booking date, YYYY-MM-DD, inclusive. Default: today. Use a future date to include scheduled transactions",
+    ),
   direction: z.enum(["in", "out"]).optional().describe("in: only money received, out: only money paid"),
 };
 
@@ -254,6 +265,7 @@ const UMLAUTS: Record<string, string> = { ä: "ae", ö: "oe", ü: "ue", ß: "ss"
 export function fold(text: string): string {
   const lower = text.toLowerCase();
   // Most bank texts are plain ASCII; skip Unicode normalization for them.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: \x00-\x7f is an intentional ASCII range test (matches any non-ASCII char).
   if (!/[^\x00-\x7f]/.test(lower)) return lower.replace(/[^a-z0-9]+/g, " ").trim();
   return lower
     .normalize("NFC")
@@ -546,7 +558,7 @@ export async function summarizeTransactions(
           ? (tx.category ?? "(no category)")
           : params.groupBy === "account"
             ? (tx.account ?? "(unknown account)")
-            : (tx.name?.trim() || "(no name)");
+            : tx.name?.trim() || "(no name)";
     totals.add(currency, amount);
     // Group per key and currency; \u0000 cannot occur in either.
     groups.add(`${key}\u0000${currency}`, amount);

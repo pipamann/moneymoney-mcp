@@ -68,7 +68,13 @@ export const ACCOUNTS = [
 
 export const CATEGORIES = [
   { name: "Haushalt", uuid: "c-1", indentation: 0, group: true, budget: {} },
-  { name: "Lebensmittel", uuid: "c-2", indentation: 1, group: false, budget: { amount: 400, available: 120.5, period: "monthly" } },
+  {
+    name: "Lebensmittel",
+    uuid: "c-2",
+    indentation: 1,
+    group: false,
+    budget: { amount: 400, available: 120.5, period: "monthly" },
+  },
   { name: "Miete", uuid: "c-3", indentation: 1, group: false, budget: { amount: 0, available: 0, period: "monthly" } },
   { name: "Einnahmen", uuid: "c-4", indentation: 0, group: false, budget: {} },
   { name: "Sonstiges", uuid: "c-5", indentation: 0, group: false, default: true },
@@ -190,7 +196,8 @@ export function fakeMoneyMoney(transactions: RawTx[] = [], options: FakeOptions 
     if (script.includes("export accounts")) return xml(options.accounts ?? ACCOUNTS);
     if (script.includes("export categories")) return xml(CATEGORIES);
     // Like MoneyMoney: these exports fail without `as` and, for transactions, `from date`.
-    const missing = () => new MoneyMoneyError("APPLESCRIPT_ERROR", "Some parameter is missing for export transactions.");
+    const missing = () =>
+      new MoneyMoneyError("APPLESCRIPT_ERROR", "Some parameter is missing for export transactions.");
     if (script.includes("export portfolio")) {
       if (!script.includes('as "plist"')) throw missing();
       return xml({ creator: "Test", portfolio: POSITIONS });

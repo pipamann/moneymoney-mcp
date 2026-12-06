@@ -87,7 +87,10 @@ describe("MCP server", () => {
       ["summarize_transactions", { groupBy: "category" }],
       ["export_transactions_to_file", { direction: "out" }],
       ["create_bank_transfer", { recipientFrom: { id: 1, date: "2026-10-01" }, fromAccount: "Girokonto", amount: 1.5 }],
-      ["create_bank_transfer", { recipientName: "Max", iban: "DE89370400440532013000", fromAccount: "Girokonto", amount: 2.5 }],
+      [
+        "create_bank_transfer",
+        { recipientName: "Max", iban: "DE89370400440532013000", fromAccount: "Girokonto", amount: 2.5 },
+      ],
     ];
     for (const [name, args] of calls) {
       const result = await client.callTool({ name, arguments: args });
@@ -100,13 +103,17 @@ describe("MCP server", () => {
 
   it("reports invalid arguments and MoneyMoney errors as tool errors the model can read", async () => {
     const client = await connect({ runner: fakeMoneyMoney().runner, now });
-    const invalid = await client.callTool({ name: "search_transactions", arguments: { fromDate: "2026-02-30", search: "x1" } });
+    const invalid = await client.callTool({
+      name: "search_transactions",
+      arguments: { fromDate: "2026-02-30", search: "x1" },
+    });
     assert.equal(invalid.isError, true);
     assert.match((invalid.content as { text: string }[])[0]!.text, /YYYY-MM-DD/);
     await client.close();
 
     const failing = await connect({
-      runner: fakeMoneyMoney([], { fail: new MoneyMoneyError("APPLESCRIPT_ERROR", "Account Foo does not exist.") }).runner,
+      runner: fakeMoneyMoney([], { fail: new MoneyMoneyError("APPLESCRIPT_ERROR", "Account Foo does not exist.") })
+        .runner,
       now,
     });
     const failed = await failing.callTool({ name: "export_transactions", arguments: { account: "Foo" } });

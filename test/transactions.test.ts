@@ -146,7 +146,9 @@ describe("listTransactions", () => {
   it("searches text, IBANs written with spaces and amounts", async () => {
     const { runner } = fakeMoneyMoney(TRANSACTIONS);
     const ids = async (match: object) =>
-      (await listTransactions(runner, { ...base, fromDate: "2024-01-01", ...match }, NOW)).transactions.map((t) => t.id);
+      (await listTransactions(runner, { ...base, fromDate: "2024-01-01", ...match }, NOW)).transactions.map(
+        (t) => t.id,
+      );
     assert.deepEqual(await ids({ search: "rewe" }), [4, 1]);
     assert.deepEqual(await ids({ search: "inv-4711" }), [4]);
     assert.deepEqual(await ids({ search: "DE02 1203 0000 0000 2020 51" }), [3]);
@@ -211,7 +213,10 @@ describe("search", () => {
     assert.deepEqual(await ids("€€"), [56]);
     const rows = [tx(71, "2026-09-01", -1, { name: "C++ Kurs" }), tx(72, "2026-09-02", -1, { name: "Cafe" })];
     const found = await listTransactions(fakeMoneyMoney(rows).runner, { ...base, search: "C++" }, NOW);
-    assert.deepEqual(found.transactions.map((t) => t.id), [71]);
+    assert.deepEqual(
+      found.transactions.map((t) => t.id),
+      [71],
+    );
   });
 
   it("starts searches of several words at a word, so short names stay precise", async () => {
@@ -279,7 +284,9 @@ describe("search", () => {
 
   it("filters by direction", async () => {
     const run = (direction: "in" | "out") =>
-      listTransactions(fakeMoneyMoney(PEOPLE).runner, { ...base, direction }, NOW).then((r) => r.transactions.map((t) => t.id));
+      listTransactions(fakeMoneyMoney(PEOPLE).runner, { ...base, direction }, NOW).then((r) =>
+        r.transactions.map((t) => t.id),
+      );
     assert.deepEqual(await run("in"), [56]);
     assert.deepEqual(await run("out"), [55, 54, 53, 52, 51]);
   });
@@ -362,7 +369,14 @@ describe("account selection", () => {
     { name: "PayPal", group: false, indentation: 1, uuid: "p-1", accountNumber: "max@example.com", balance: [] },
     { name: "Firma", group: true, indentation: 0, uuid: "g-2", balance: [] },
     { name: "PayPal", group: false, indentation: 1, uuid: "p-2", accountNumber: "info@firma.de", balance: [] },
-    { name: "Girokonto", group: false, indentation: 1, uuid: "a-1", accountNumber: "DE89370400440532013000", balance: [] },
+    {
+      name: "Girokonto",
+      group: false,
+      indentation: 1,
+      uuid: "a-1",
+      accountNumber: "DE89370400440532013000",
+      balance: [],
+    },
   ];
   const DATA = [tx(91, "2026-09-01", -1, { accountUuid: "p-1" }), tx(92, "2026-09-02", -2, { accountUuid: "a-1" })];
   const exportsOf = (calls: FakeMoneyMoney["calls"]) =>
@@ -429,7 +443,10 @@ describe("summarizeTransactions", () => {
       ["2024-03 EUR", "2025-12 EUR", "2026-09 EUR", "2026-09 USD", "2026-10 EUR", "2026-11 EUR"],
     );
     const people = await summarizeTransactions(runner, { ...all, groupBy: "counterparty", limit: 1 }, NOW);
-    assert.deepEqual(people.groups.map((g) => [g.key, g.count]), [["Vermieterin", 2]]);
+    assert.deepEqual(
+      people.groups.map((g) => [g.key, g.count]),
+      [["Vermieterin", 2]],
+    );
     assert.equal(people.omittedGroups, 4);
   });
 

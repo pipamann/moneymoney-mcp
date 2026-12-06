@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { addDays, addYears, daysIn, formatDay, formatTimestamp, isValidDay, localDay, windowEndingOn, yearsBefore } from "../src/dates.ts";
+import {
+  addDays,
+  addYears,
+  daysIn,
+  formatDay,
+  formatTimestamp,
+  isValidDay,
+  localDay,
+  windowEndingOn,
+  yearsBefore,
+} from "../src/dates.ts";
 
 describe("isValidDay", () => {
   it("accepts real dates only", () => {

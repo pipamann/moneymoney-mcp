@@ -27,7 +27,10 @@ describe("exportPortfolio", () => {
     const { runner, calls } = fakeMoneyMoney();
     await exportPortfolio(runner, { account: "depot", assetClass: "Aktien" });
     const call = calls.find((c) => c.script.includes("export portfolio"))!;
-    assert.match(call.script, /export portfolio from account \(item 1 of argv\) from asset class \(item 2 of argv\) as "plist"/);
+    assert.match(
+      call.script,
+      /export portfolio from account \(item 1 of argv\) from asset class \(item 2 of argv\) as "plist"/,
+    );
     assert.deepEqual(call.args, ["a-3", "Aktien"]);
   });
 
@@ -52,14 +55,21 @@ describe("transferInputSchema", () => {
     assert.equal(direct.instant, false);
 
     assert.equal(transferInputSchema.safeParse({ iban: "DE00370400440532013000" }).success, false, "bad checksum");
-    assert.equal(transferInputSchema.safeParse({ iban: "DE890370400440532013000" }).success, false, "wrong length for DE despite valid mod-97");
+    assert.equal(
+      transferInputSchema.safeParse({ iban: "DE890370400440532013000" }).success,
+      false,
+      "wrong length for DE despite valid mod-97",
+    );
     assert.equal(transferInputSchema.safeParse({ iban: "not-an-iban" }).success, false);
     assert.equal(transferInputSchema.safeParse({ bic: "37040044" }).success, false, "BLZ is not a BIC");
     assert.equal(transferInputSchema.safeParse({ bic: "NOTPROVIDED" }).success, false);
 
     const fromBooking = transferInputSchema.parse({ recipientFrom: { id: 7, date: "2026-10-01" } });
     assert.deepEqual(fromBooking.recipientFrom, { id: 7, date: "2026-10-01" });
-    assert.equal(transferInputSchema.safeParse({ recipientFrom: { id: 7, date: "2026-10-01", iban: "x" } }).success, false);
+    assert.equal(
+      transferInputSchema.safeParse({ recipientFrom: { id: 7, date: "2026-10-01", iban: "x" } }).success,
+      false,
+    );
     assert.equal(transferInputSchema.safeParse({ recipientFrom: { id: 7 } }).success, false);
 
     const mixIban = transferInputSchema.safeParse({
@@ -101,7 +111,10 @@ describe("createBankTransfer", () => {
     tx(85, "2026-10-01", -10, { name: "Vorgemerkt", accountNumber: "DE89370400440532013000", booked: false }),
     tx(86, "2026-10-01", -10, { name: "Ohne Status", accountNumber: "DE89370400440532013000" }),
     tx(87, "2026-10-01", -10, { name: "  ", accountNumber: "DE89370400440532013000" }),
-    tx(88, "2026-10-01", -10, { name: `${"Lange Firma ".repeat(6)}GmbH & Co. KG`, accountNumber: "DE89370400440532013000" }),
+    tx(88, "2026-10-01", -10, {
+      name: `${"Lange Firma ".repeat(6)}GmbH & Co. KG`,
+      accountNumber: "DE89370400440532013000",
+    }),
     tx(89, "2026-10-01", 120, {
       name: "Kunde Einzahlung",
       accountNumber: "DE89370400440532013000",
@@ -200,7 +213,11 @@ describe("createBankTransfer", () => {
     const { runner, calls } = fakeMoneyMoney(EARLIER);
     const overridden = await createBankTransfer(
       runner,
-      transferInputSchema.parse({ recipientFrom: { id: 88, date: "2026-10-01" }, recipientName: "Lange Firma GmbH", amount: 10 }),
+      transferInputSchema.parse({
+        recipientFrom: { id: 88, date: "2026-10-01" },
+        recipientName: "Lange Firma GmbH",
+        amount: 10,
+      }),
       now,
     );
     assert.equal(overridden.recipientName, "Lange Firma GmbH");
@@ -209,13 +226,21 @@ describe("createBankTransfer", () => {
 
     const namedBlank = await createBankTransfer(
       runner,
-      transferInputSchema.parse({ recipientFrom: { id: 87, date: "2026-10-01" }, recipientName: "Ergänzter Name", amount: 10 }),
+      transferInputSchema.parse({
+        recipientFrom: { id: 87, date: "2026-10-01" },
+        recipientName: "Ergänzter Name",
+        amount: 10,
+      }),
       now,
     );
     assert.equal(namedBlank.recipientName, "Ergänzter Name");
     assert.equal(namedBlank.iban, "DE****3000");
 
-    const alone = await createBankTransfer(runner, transferInputSchema.parse({ recipientName: "Neu GmbH", amount: 5 }), now);
+    const alone = await createBankTransfer(
+      runner,
+      transferInputSchema.parse({ recipientName: "Neu GmbH", amount: 5 }),
+      now,
+    );
     assert.equal(alone.iban, undefined);
     assert.match(alone.message, /user enters it there/);
     assert.doesNotMatch(calls.at(-1)!.script, /iban/);
@@ -225,13 +250,24 @@ describe("createBankTransfer", () => {
     const { runner, calls } = fakeMoneyMoney(EARLIER);
     const attempt = (id: number, date = "2026-10-01") =>
       createBankTransfer(runner, transferInputSchema.parse({ recipientFrom: { id, date } }), now);
-    await assert.rejects(attempt(81, "2026-10-02"), { code: "INVALID_INPUT", message: /No transaction 81 is booked on 2026-10-02/ });
+    await assert.rejects(attempt(81, "2026-10-02"), {
+      code: "INVALID_INPUT",
+      message: /No transaction 81 is booked on 2026-10-02/,
+    });
     await assert.rejects(attempt(82), { code: "INVALID_INPUT", message: /no counterparty IBAN/ });
-    await assert.rejects(attempt(83), { code: "INVALID_INPUT", message: /no counterparty IBAN/ }, "a national account number");
+    await assert.rejects(
+      attempt(83),
+      { code: "INVALID_INPUT", message: /no counterparty IBAN/ },
+      "a national account number",
+    );
     await assert.rejects(attempt(85), { code: "INVALID_INPUT", message: /pending or scheduled/ });
     await assert.rejects(attempt(86), { code: "INVALID_INPUT", message: /no booking status/ });
     await assert.rejects(attempt(87), { code: "INVALID_INPUT", message: /no counterparty name/ });
-    await assert.rejects(attempt(88), { code: "INVALID_INPUT", message: /longer than the 70 characters/ }, "not cut short");
+    await assert.rejects(
+      attempt(88),
+      { code: "INVALID_INPUT", message: /longer than the 70 characters/ },
+      "not cut short",
+    );
     const exports = calls.length;
     await assert.rejects(attempt(81, "2026-10-21"), { code: "INVALID_INPUT", message: /in the future/ });
     assert.equal(calls.length, exports, "a future date is refused without asking MoneyMoney");
@@ -239,7 +275,9 @@ describe("createBankTransfer", () => {
   });
 
   it("drops a bank code that is no BIC", async () => {
-    const withBlz = [tx(84, "2026-10-01", -1, { name: "X", accountNumber: "DE89370400440532013000", bankCode: "37040044" })];
+    const withBlz = [
+      tx(84, "2026-10-01", -1, { name: "X", accountNumber: "DE89370400440532013000", bankCode: "37040044" }),
+    ];
     const { runner, calls } = fakeMoneyMoney(withBlz);
     await createBankTransfer(runner, transferInputSchema.parse({ recipientFrom: { id: 84, date: "2026-10-01" } }), now);
     assert.doesNotMatch(calls.at(-1)!.script, / bic /);
@@ -248,12 +286,31 @@ describe("createBankTransfer", () => {
   it("sends the paying account as its UUID and refuses groups, securities, cash and unknown accounts", async () => {
     const accounts = [
       { name: "Gemeinschaftskonto", group: true, indentation: 0, uuid: "g-2", balance: [] },
-      { name: "Gemeinschaftskonto", group: false, indentation: 1, uuid: "a-5", accountNumber: "DE89370400440532013000", balance: [] },
-      { name: "Barclays Visa", group: false, indentation: 0, uuid: "a-7", type: "Credit card", accountNumber: "DE02120300000000202051", balance: [] },
+      {
+        name: "Gemeinschaftskonto",
+        group: false,
+        indentation: 1,
+        uuid: "a-5",
+        accountNumber: "DE89370400440532013000",
+        balance: [],
+      },
+      {
+        name: "Barclays Visa",
+        group: false,
+        indentation: 0,
+        uuid: "a-7",
+        type: "Credit card",
+        accountNumber: "DE02120300000000202051",
+        balance: [],
+      },
       ...ACCOUNTS,
     ];
     const { runner, calls } = fakeMoneyMoney([], { accounts });
-    const result = await createBankTransfer(runner, transferInputSchema.parse({ fromAccount: "Gemeinschaftskonto" }), now);
+    const result = await createBankTransfer(
+      runner,
+      transferInputSchema.parse({ fromAccount: "Gemeinschaftskonto" }),
+      now,
+    );
     assert.deepEqual(calls.at(-1)!.args, ["a-5"]);
     assert.equal(result.fromAccount, "Gemeinschaftskonto");
     for (const fromAccount of ["Privat", "Depot", "Reisekasse", "Barclays Visa"]) {
@@ -263,10 +320,10 @@ describe("createBankTransfer", () => {
         fromAccount,
       );
     }
-    await assert.rejects(
-      createBankTransfer(runner, transferInputSchema.parse({ fromAccount: "Sparbuch" }), now),
-      { code: "INVALID_INPUT", message: /No account matches/ },
-    );
+    await assert.rejects(createBankTransfer(runner, transferInputSchema.parse({ fromAccount: "Sparbuch" }), now), {
+      code: "INVALID_INPUT",
+      message: /No account matches/,
+    });
     assert.equal(calls.filter((c) => c.script.includes("create bank transfer")).length, 1);
   });
 

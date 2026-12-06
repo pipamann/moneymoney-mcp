@@ -1,4 +1,4 @@
-import { execFile, type ExecFileException } from "node:child_process";
+import { type ExecFileException, execFile } from "node:child_process";
 import { MoneyMoneyError } from "./errors.ts";
 
 const OSASCRIPT = "/usr/bin/osascript";
@@ -42,11 +42,7 @@ function numberLiteral(value: number): string {
  * Build `tell application "MoneyMoney" to <verb> <keyword> (item n of argv) ...`.
  * `verb`, the keywords and `suffix` must be constants from this code base.
  */
-export function buildCommand(
-  verb: string,
-  params: readonly CommandParam[] = [],
-  suffix?: string,
-): MoneyMoneyCommand {
+export function buildCommand(verb: string, params: readonly CommandParam[] = [], suffix?: string): MoneyMoneyCommand {
   const parts = [verb];
   const args: string[] = [];
   for (const [keyword, value] of params) {
@@ -59,11 +55,7 @@ export function buildCommand(
     }
   }
   if (suffix) parts.push(suffix);
-  const script = [
-    "on run argv",
-    `tell application "MoneyMoney" to ${parts.join(" ")}`,
-    "end run",
-  ].join("\n");
+  const script = ["on run argv", `tell application "MoneyMoney" to ${parts.join(" ")}`, "end run"].join("\n");
   return { script, args };
 }
 
@@ -87,10 +79,7 @@ export function extractErrorMessage(stderr: string): string {
  * Turn a failed osascript run into a typed error. The checks on stderr use
  * AppleScript error numbers where they exist, because the texts are localized.
  */
-export function classifyError(
-  error: Pick<ExecFileException, "code" | "killed">,
-  stderr: string,
-): MoneyMoneyError {
+export function classifyError(error: Pick<ExecFileException, "code" | "killed">, stderr: string): MoneyMoneyError {
   if (error.code === "ENOENT") return new MoneyMoneyError("UNSUPPORTED_PLATFORM");
   if (error.code === "ABORT_ERR") return new MoneyMoneyError("CANCELLED");
   // Checked before `killed`: Node also kills the child when the buffer overflows.
