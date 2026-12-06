@@ -480,20 +480,39 @@ function currencyTotals(totals: Totals): z.infer<typeof totalsSchema> {
 
 type Sensitive = { includeSensitive?: boolean };
 
+/**
+ * Shared scaffolding for the three scanning tools: resolve the range, load the
+ * labels, then scan every matching transaction of the range, feeding each one to
+ * `visit` and adding it to the per-currency totals. Each tool only supplies what
+ * it does with a transaction and turns the returned pieces into its own result.
+ */
+async function scanRange(
+  runner: ScriptRunner,
+  params: Filter & Match,
+  now: Date,
+  hooks: ScanHooks,
+  visit: (t: RawTransaction, labels: Labels) => void,
+): Promise<{ range: DayRange; labels: Labels; totals: Totals }> {
+  const today = localDay(now);
+  const range = resolveRange(params, today);
+  const { labels, account } = await prepare(runner, params, hooks.signal);
+  const totals = new Totals();
+  await scan(runner, { account, category: params.category }, range, today, matcher(params), hooks, (t) => {
+    totals.add(str(t.currency) ?? "", num(t.amount) ?? 0);
+    visit(t, labels);
+  });
+  return { range, labels, totals };
+}
+
 export async function listTransactions(
   runner: ScriptRunner,
   params: Filter & Match & Sensitive & { limit: number; offset: number },
   now: Date,
   hooks: ScanHooks = {},
 ): Promise<ListResult> {
-  const today = localDay(now);
-  const range = resolveRange(params, today);
-  const { labels, account } = await prepare(runner, params, hooks.signal);
-  const totals = new Totals();
   const page: Transaction[] = [];
   let index = 0;
-  await scan(runner, { account, category: params.category }, range, today, matcher(params), hooks, (t) => {
-    totals.add(str(t.currency) ?? "", num(t.amount) ?? 0);
+  const { range, totals } = await scanRange(runner, params, now, hooks, (t, labels) => {
     if (index >= params.offset && page.length < params.limit) {
       page.push(mapTransaction(t, labels, params.includeSensitive));
     }
@@ -517,13 +536,8 @@ export async function exportTransactionsToFile(
   now: Date,
   hooks: ScanHooks = {},
 ): Promise<FileResult> {
-  const today = localDay(now);
-  const range = resolveRange(params, today);
-  const { labels, account } = await prepare(runner, params, hooks.signal);
-  const totals = new Totals();
   const all: Transaction[] = [];
-  await scan(runner, { account, category: params.category }, range, today, matcher(params), hooks, (t) => {
-    totals.add(str(t.currency) ?? "", num(t.amount) ?? 0);
+  const { range, totals } = await scanRange(runner, params, now, hooks, (t, labels) => {
     all.push(mapTransaction(t, labels, params.includeSensitive));
   });
   const dir = await mkdtemp(join(tmpdir(), "moneymoney-"));
@@ -541,13 +555,9 @@ export async function summarizeTransactions(
   now: Date,
   hooks: ScanHooks = {},
 ): Promise<SummaryResult> {
-  const today = localDay(now);
-  const range = resolveRange(params, today);
-  const { labels, account } = await prepare(runner, params, hooks.signal);
-  const totals = new Totals();
   const groups = new Totals();
   let count = 0;
-  await scan(runner, { account, category: params.category }, range, today, matcher(params), hooks, (t) => {
+  const { range, totals } = await scanRange(runner, params, now, hooks, (t, labels) => {
     const currency = str(t.currency) ?? "";
     const amount = num(t.amount) ?? 0;
     const tx = mapTransaction(t, labels);
@@ -559,7 +569,6 @@ export async function summarizeTransactions(
           : params.groupBy === "account"
             ? (tx.account ?? "(unknown account)")
             : tx.name?.trim() || "(no name)";
-    totals.add(currency, amount);
     // Group per key and currency; \u0000 cannot occur in either.
     groups.add(`${key}\u0000${currency}`, amount);
     count += 1;
