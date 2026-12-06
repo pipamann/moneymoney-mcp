@@ -9,6 +9,18 @@ permissions:
   contents: read
 
 jobs:
+  lint:
+    # Biome is platform-independent, so the cheaper Linux runner is enough.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+
   test:
     # macOS: the package is darwin-only and one test runs the real osascript.
     runs-on: macos-latest

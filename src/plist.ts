@@ -15,7 +15,9 @@ function decode(text: string): string {
   );
 }
 
-type Container = { tag: "dict"; value: Record<string, PlistValue>; key?: string } | { tag: "array"; value: PlistValue[] };
+type Container =
+  | { tag: "dict"; value: Record<string, PlistValue>; key?: string }
+  | { tag: "array"; value: PlistValue[] };
 
 /** Elements that hold text rather than other elements. */
 const LEAVES = new Set(["key", "string", "real", "integer", "date", "data", "true", "false"]);
@@ -60,19 +62,24 @@ function parseXml(xml: string): PlistValue {
         return;
       }
       case "string":
-        return add(text);
+        add(text);
+        return;
       case "real":
       case "integer":
       case "date":
         // Like Apple's own parser: an empty amount or date is a broken document, not 0 or a gap.
         if (text.trim() === "") throw new Error(`empty <${tag}>`);
-        return add(tag === "date" ? new Date(text) : Number(text));
+        add(tag === "date" ? new Date(text) : Number(text));
+        return;
       case "data":
-        return add(new Uint8Array(Buffer.from(text.replace(/\s+/g, ""), "base64")));
+        add(new Uint8Array(Buffer.from(text.replace(/\s+/g, ""), "base64")));
+        return;
       case "true":
-        return add(true);
+        add(true);
+        return;
       case "false":
-        return add(false);
+        add(false);
+        return;
     }
   };
 
@@ -146,7 +153,11 @@ export function parsePlist(xml: string): PlistValue {
 
 /** A plist dictionary, or undefined for anything else. */
 export function asDict(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date) && !(value instanceof Uint8Array)
+  return value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    !(value instanceof Date) &&
+    !(value instanceof Uint8Array)
     ? (value as Record<string, unknown>)
     : undefined;
 }
@@ -162,7 +173,8 @@ export function dictArray(value: unknown, key: string): Record<string, unknown>[
 
 /** A top-level plist array of dictionaries, as returned by `export accounts` and `export categories`. */
 export function topArray(value: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(value)) throw new MoneyMoneyError("PLIST_PARSE_ERROR", "Unexpected MoneyMoney response: not a list.");
+  if (!Array.isArray(value))
+    throw new MoneyMoneyError("PLIST_PARSE_ERROR", "Unexpected MoneyMoney response: not a list.");
   return dicts(value);
 }
 

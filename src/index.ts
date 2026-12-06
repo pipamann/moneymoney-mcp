@@ -52,6 +52,4 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
-console.error(
-  `moneymoney-mcp ${VERSION} running on stdio (${enableTransfers ? "transfers enabled" : "read-only"})`,
-);
+console.error(`moneymoney-mcp ${VERSION} running on stdio (${enableTransfers ? "transfers enabled" : "read-only"})`);

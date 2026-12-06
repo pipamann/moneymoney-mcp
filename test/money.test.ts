@@ -4,7 +4,13 @@ import { fromUnits, sumByCurrency, toUnits } from "../src/money.ts";
 
 describe("toUnits", () => {
   it("gives opposite amounts opposite units, so they cancel", () => {
-    assert.deepEqual(sumByCurrency([["EUR", 34000000.02], ["EUR", -34000000.02]]), [["EUR", 0]]);
+    assert.deepEqual(
+      sumByCurrency([
+        ["EUR", 34000000.02],
+        ["EUR", -34000000.02],
+      ]),
+      [["EUR", 0]],
+    );
     for (let i = 0; i < 20_000; i++) {
       const cents = Math.floor(Math.random() * 1e11);
       const amount = cents / 100;
