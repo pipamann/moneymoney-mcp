@@ -97,8 +97,10 @@ describe("classifyError", () => {
   });
 
   it("recognizes AppleScript switched off in MoneyMoney, also with a German system language", () => {
-    const text = "AppleScript access is disabled. It can be allowed in the settings of MoneyMoney under Security.";
-    const e = classifyError(failed, `33:48: execution error: MoneyMoney got an error: ${text}`);
+    // Seen with MoneyMoney 3.0.2. -2720 is also the number for "Locked database.", so only the text tells them apart.
+    const text =
+      "AppleScript access is disabled. It can be allowed in the settings of MoneyMoney under Security. (-2720)";
+    const e = classifyError(failed, `33:50: execution error: MoneyMoney got an error: ${text}`);
     assert.equal(e.code, "APPLESCRIPT_DISABLED");
     assert.match(e.message, /Settings > Security/);
     const de = classifyError(failed, `33:48: execution error: „MoneyMoney“ hat einen Fehler erhalten: ${text}`);
