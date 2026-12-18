@@ -32,6 +32,10 @@ Lass deinen KI-Assistenten deine Finanzen aus [MoneyMoney](https://moneymoney.ap
 
 Beim ersten Zugriff fragt macOS, ob dein KI-Programm (z. B. Claude, Cursor oder das Terminal) MoneyMoney steuern darf. Erlaube das. Ändern kannst du es später unter Systemeinstellungen → Datenschutz & Sicherheit → Automation.
 
+Seit Version 3.0.2 hat MoneyMoney zusätzlich eine eigene Freigabe für AppleScript, die Schnittstelle, über die dieser Server arbeitet. Fragt MoneyMoney „AppleScript-Zugriff erlauben?", stimme zu. Ein- und ausschalten lässt sich der Zugriff in MoneyMoney unter Einstellungen → Sicherheit. Ist er aus, funktioniert dieser Server nicht.
+
+MoneyMoney bringt seit Version 3.0.1 mit KI Connect auch einen eigenen MCP-Server mit: [Welcher passt wann?](#ki-connect-oder-dieser-server)
+
 ### Einrichtung
 
 In Claude Desktop installierst du den Server am einfachsten als Erweiterung. Alle anderen Clients starten ihn mit `npx -y moneymoney-mcp`, eine separate Installation ist nicht nötig.
@@ -198,9 +202,36 @@ Alle Umsatz-Tools filtern nach Konto, Kategorie, Zeitraum und mit `direction` na
 
 ---
 
+## KI Connect oder dieser Server?
+
+[KI Connect](https://moneymoney.app/ki-connect/) ist der MCP-Server von MoneyMoney selbst, seit Version 3.0.1 und derzeit als Beta (Stand Dezember 2026).
+
+| | KI Connect | Dieser Server |
+|---|---|---|
+| **MoneyMoney-Abo** | nötig (Basic oder Pro) | nicht nötig, eine gekaufte Lizenz reicht |
+| **Zugriff** | je Konto freigegeben, Lesen und Schreiben getrennt, mit Protokoll in MoneyMoney | alle Konten, standardmäßig nur lesend |
+| **Auswertung** | Umsätze, Kategorien und Depot mit Summen, dazu Daueraufträge, Ausgangskorb und Kontoauszüge | Umsätze, Kategorien und Depot mit Summen, dazu Export der Umsätze in eine JSON-Datei |
+| **Daten pflegen** | Kategorien, Regeln, Budgets, Kommentare, Splitbuchungen | nein |
+| **Zahlungen vorbereiten** | Überweisungen, Sammelüberweisungen, Lastschriften, Daueraufträge | einzelne Überweisung, nur wenn eingeschaltet |
+
+Gesendet wird bei beiden nur mit deiner TAN. Nimm KI Connect, wenn du ein Abo hast und einzelne Konten vor der KI verbergen oder sie Daten in MoneyMoney pflegen lassen willst. Dieser Server passt, wenn du kein Abo hast oder nur lesen und auswerten willst.
+
+**Beide zugleich** geht, umgeht aber die Freigaben von KI Connect: Dieser Server sieht auch Konten, die du dort nicht freigegeben hast. MoneyMoney empfiehlt deshalb, AppleScript abzuschalten, wenn KI-Assistenten nur über KI Connect zugreifen sollen.
+
+Außerdem heißen beide in den Einrichtungsbefehlen `moneymoney`. Claude Code lehnt den zweiten Eintrag im selben Scope ab; in verschiedenen Scopes verdeckt der lokale Eintrag den aus `--scope user`, ohne dass der Befehl darauf hinweist. In JSON- und TOML-Konfigurationen darf der Name ebenfalls nur einmal vorkommen. Gib einem der beiden einen anderen Namen, zum Beispiel:
+
+```bash
+claude mcp add --scope user moneymoney-ki -- /Applications/MoneyMoney.app/Contents/MacOS/MoneyMoney --mcp
+```
+
+Die Claude-Desktop-Erweiterungen kommen sich nicht in die Quere, sie heißen „MoneyMoney" (KI Connect) und „MoneyMoney MCP" (dieser Server).
+
+---
+
 ## Sicherheit und Datenschutz
 
 - **Nur lesend, solange du nichts anderes einschaltest.** Das Überweisungs-Tool gibt es nur mit dem Schalter in der Erweiterung, `--enable-transfers` oder `MONEYMONEY_ENABLE_TRANSFERS=true`, und auch dann schickt es nichts ab.
+- **Der AppleScript-Zugriff reicht weiter als dieser Server.** Skripte können darüber alle Konten und Umsätze lesen und Zahlungen anlegen. Dass dieser Server nur liest, begrenzt ihn selbst, nicht AppleScript: Ein Assistent, der Terminal-Befehle ausführen darf, z. B. Claude Code, könnte MoneyMoney auch direkt ansprechen. Brauchst du den Zugriff nicht mehr, schalte ihn in MoneyMoney unter Einstellungen → Sicherheit ab (seit 3.0.2).
 - **Deine Daten gehen an deinen KI-Anbieter.** Der Server selbst baut keine Netzwerkverbindung auf. Was ein Tool zurückgibt, landet aber im Chat und damit beim Anbieter des Modells (z. B. Anthropic, OpenAI, Google), außer du nutzt ein lokales Modell. Frag nur nach dem, was du teilen möchtest.
 - **Deine Kontonummern sind maskiert.** In der Kontenliste und bei der Gegenseite eines Umsatzes bleiben nur Ländercode und die letzten vier Stellen sichtbar, von Nummern unter acht Zeichen gar nichts. Die vollen Nummern, bei Umsätzen auch die BIC, gibt es nur mit `includeSensitive`; solche Aufrufe zeigt dir dein Client an. Umsatztexte wie der Verwendungszweck kommen aber so, wie sie in MoneyMoney stehen, und können Namen, Adressen oder auch eine IBAN enthalten.
 - **Umsatztexte stammen von Fremden.** Jeder, der dir Geld überweist, bestimmt den Verwendungszweck und könnte dort Anweisungen an KI-Assistenten verstecken. Der Server weist das Modell an, solche Texte nur als Daten zu behandeln und Überweisungen nur auf ausdrücklichen Wunsch vorzubereiten. Prüfe Empfänger, IBAN, Betrag und Zweck jeder vorgeschlagenen Überweisung im MoneyMoney-Fenster, bevor du sie mit TAN freigibst.
@@ -216,7 +247,8 @@ Alle Umsatz-Tools filtern nach Konto, Kategorie, Zeitraum und mit `direction` na
 |---------|--------|
 | `DATABASE_LOCKED` | MoneyMoney mit deinem Passwort entsperren. |
 | `AUTOMATION_DENIED` | Systemeinstellungen → Datenschutz & Sicherheit → Automation: bei deinem KI-Programm MoneyMoney erlauben. |
-| `TIMEOUT` | MoneyMoney beantwortet eine Anfrage nach der anderen, auch die anderer Programme; kurz warten und neu versuchen. Läuft beim ersten Start noch der macOS-Dialog zur Automation? Sonst den Zeitraum verkleinern. |
+| `APPLESCRIPT_DISABLED` | Der AppleScript-Zugriff ist in MoneyMoney aus (seit 3.0.2). Unter Einstellungen → Sicherheit in MoneyMoney wieder erlauben. Hast du ihn wegen KI Connect abgeschaltet, nutze stattdessen [KI Connect](#ki-connect-oder-dieser-server). |
+| `TIMEOUT` | MoneyMoney beantwortet eine Anfrage nach der anderen, auch die anderer Programme; kurz warten und neu versuchen. Wartet noch eine Freigabefrage von macOS oder MoneyMoney auf deine Antwort? Sonst den Zeitraum verkleinern. |
 | `INVALID_INPUT` mit mehreren UUIDs | Mehrere Konten oder Gruppen heißen gleich. Die Meldung nennt alle; der Assistent fragt mit der passenden UUID neu. |
 | `RESULT_TOO_LARGE` | Zeitraum verkleinern oder nach Konto filtern. |
 | Server startet nicht, `spawn npx ENOENT` | Der Client findet Node nicht. Statt `npx` den vollen Pfad eintragen, den `which npx` im Terminal ausgibt. In Claude Desktop geht es mit der Erweiterung auch ohne Node.js. |

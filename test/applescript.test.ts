@@ -96,6 +96,15 @@ describe("classifyError", () => {
     assert.equal(e.code, "AUTOMATION_DENIED");
   });
 
+  it("recognizes AppleScript switched off in MoneyMoney, also with a German system language", () => {
+    const text = "AppleScript access is disabled. It can be allowed in the settings of MoneyMoney under Security.";
+    const e = classifyError(failed, `33:48: execution error: MoneyMoney got an error: ${text}`);
+    assert.equal(e.code, "APPLESCRIPT_DISABLED");
+    assert.match(e.message, /Settings > Security/);
+    const de = classifyError(failed, `33:48: execution error: „MoneyMoney“ hat einen Fehler erhalten: ${text}`);
+    assert.equal(de.code, "APPLESCRIPT_DISABLED");
+  });
+
   it("recognizes a quit app and a missing app", () => {
     assert.equal(classifyError(failed, "execution error: Application isn’t running. (-600)").code, "APP_NOT_RUNNING");
     assert.equal(

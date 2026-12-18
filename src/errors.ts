@@ -3,6 +3,7 @@ export type ErrorCode =
   | "APP_NOT_RUNNING"
   | "APP_NOT_FOUND"
   | "AUTOMATION_DENIED"
+  | "APPLESCRIPT_DISABLED"
   | "TIMEOUT"
   | "CANCELLED"
   | "RESULT_TOO_LARGE"
@@ -18,8 +19,11 @@ const MESSAGES: Partial<Record<ErrorCode, string>> = {
   APP_NOT_FOUND: "MoneyMoney's AppleScript commands are not available. Is MoneyMoney installed in /Applications?",
   AUTOMATION_DENIED:
     "macOS denied control of MoneyMoney. Allow it in System Settings > Privacy & Security > Automation: enable MoneyMoney under the app that runs your AI assistant (for example Claude, Terminal or Cursor).",
+  // Since MoneyMoney 3.0.2. Often switched off on purpose, so the user decides, not the assistant.
+  APPLESCRIPT_DISABLED:
+    "AppleScript access is switched off in MoneyMoney, and this server needs it. Only the user should change that: MoneyMoney > Settings > Security. MoneyMoney recommends keeping it off while AI Connect, its own MCP server, is in use.",
   TIMEOUT:
-    "MoneyMoney did not answer in time. It handles one request at a time, so another app or session may be keeping it busy; if macOS is asking whether the app may control MoneyMoney, allow it. Otherwise narrow the date range or try again.",
+    "MoneyMoney did not answer in time. It handles one request at a time, so another app or session may be keeping it busy; if macOS or MoneyMoney is asking whether to allow the access, answer that first. Otherwise narrow the date range or try again.",
   CANCELLED: "The request was cancelled.",
   RESULT_TOO_LARGE:
     "MoneyMoney returned more data than this server accepts in one request. Narrow the date range with fromDate/toDate or filter by account.",

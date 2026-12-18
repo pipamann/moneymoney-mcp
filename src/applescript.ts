@@ -108,6 +108,8 @@ export function classifyError(
   if (/^locked database\b|\bdatabase is locked\b/i.test(message)) {
     return new MoneyMoneyError("DATABASE_LOCKED");
   }
+  // MoneyMoney 3.0.2 and later. Like "Locked database.", the text is not localized.
+  if (/^AppleScript access is disabled\b/i.test(message)) return new MoneyMoneyError("APPLESCRIPT_DISABLED");
   // Without MoneyMoney's dictionary its commands do not compile.
   if (/syntax error:.*\((-2740|-2741)\)/s.test(stderr)) return new MoneyMoneyError("APP_NOT_FOUND");
   return new MoneyMoneyError("APPLESCRIPT_ERROR", message);
