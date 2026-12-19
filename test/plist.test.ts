@@ -37,7 +37,9 @@ describe("parsePlist", () => {
 
   it("keeps CDATA literally and skips comments", () => {
     const parsed = parsePlist(
-      doc("<!-- a > b --><array><string><![CDATA[Invoice A & B <x>]]></string><string>a &amp; <![CDATA[&amp;]]></string></array>"),
+      doc(
+        "<!-- a > b --><array><string><![CDATA[Invoice A & B <x>]]></string><string>a &amp; <![CDATA[&amp;]]></string></array>",
+      ),
     );
     assert.deepEqual(parsed, ["Invoice A & B <x>", "a & &amp;"]);
   });
@@ -53,7 +55,9 @@ describe("parsePlist", () => {
   });
 
   it("reads every line break as \\n, like any XML parser, but keeps a written &#13;", () => {
-    const parsed = parsePlist(doc("<array><string>a\r\nb\rc\nd&#13;e</string><string><![CDATA[x\r\ny]]></string></array>"));
+    const parsed = parsePlist(
+      doc("<array><string>a\r\nb\rc\nd&#13;e</string><string><![CDATA[x\r\ny]]></string></array>"),
+    );
     assert.deepEqual(parsed, ["a\nb\nc\nd\re", "x\ny"]);
   });
 
@@ -87,7 +91,12 @@ describe("parsePlist", () => {
   });
 
   it("insists on one complete <plist> element, so a cut-off answer is no empty list", () => {
-    for (const xml of ['<plist version="1.0"><array/>', "<array/>", `${doc("<array/>")}<array/>`, doc("<plist><array/></plist>")]) {
+    for (const xml of [
+      '<plist version="1.0"><array/>',
+      "<array/>",
+      `${doc("<array/>")}<array/>`,
+      doc("<plist><array/></plist>"),
+    ]) {
       assert.throws(() => parsePlist(xml), { code: "PLIST_PARSE_ERROR" }, xml);
     }
     assert.deepEqual(parsePlist(doc("<array/>")), []);

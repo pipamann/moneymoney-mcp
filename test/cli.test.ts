@@ -10,7 +10,12 @@ const ENTRY = fileURLToPath(new URL("../src/index.ts", import.meta.url));
 /** Starts the real entry point over stdio, the way Claude Desktop does, and lists its tools. */
 async function start(args: string[], env: Record<string, string> = {}) {
   // The transport passes only a few safe variables plus `env`, so the caller's own environment cannot leak in.
-  const transport = new StdioClientTransport({ command: process.execPath, args: [ENTRY, ...args], env, stderr: "pipe" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [ENTRY, ...args],
+    env,
+    stderr: "pipe",
+  });
   let stderr = "";
   transport.stderr?.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
   const client = new Client({ name: "test", version: "0" });

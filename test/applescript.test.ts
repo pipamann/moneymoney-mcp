@@ -4,7 +4,7 @@ import { buildCommand, classifyError, extractErrorMessage, runAppleScript } from
 
 const NASTY = [
   'Quote " and backslash \\',
-  "x” & (do shell script \"id\") & “y",
+  'x” & (do shell script "id") & “y',
   "line1\nline2",
   "-s",
   "--",
@@ -15,10 +15,14 @@ const NASTY = [
 describe("buildCommand", () => {
   it("passes every string as an argument and never puts it into the script", () => {
     for (const value of NASTY) {
-      const { script, args } = buildCommand("export transactions", [
-        ["from account", value],
-        ["from date", "2026-01-01"],
-      ], 'as "plist"');
+      const { script, args } = buildCommand(
+        "export transactions",
+        [
+          ["from account", value],
+          ["from date", "2026-01-01"],
+        ],
+        'as "plist"',
+      );
       assert.deepEqual(args, [value, "2026-01-01"]);
       assert.equal(
         script,
@@ -49,7 +53,9 @@ describe("runAppleScript cancellation", () => {
   it("does not start a command whose request was already cancelled", async () => {
     const controller = new AbortController();
     controller.abort();
-    await assert.rejects(runAppleScript("on run argv\nreturn 1\nend run", [], controller.signal), { code: "CANCELLED" });
+    await assert.rejects(runAppleScript("on run argv\nreturn 1\nend run", [], controller.signal), {
+      code: "CANCELLED",
+    });
   });
 });
 
@@ -64,9 +70,7 @@ describe("runAppleScript", { skip: process.platform !== "darwin" && "needs macOS
 describe("extractErrorMessage", () => {
   it("strips position, prefix and error number", () => {
     assert.equal(
-      extractErrorMessage(
-        "33:123: execution error: MoneyMoney got an error: Account zz does not exist. (-2720)\n",
-      ),
+      extractErrorMessage("33:123: execution error: MoneyMoney got an error: Account zz does not exist. (-2720)\n"),
       "Account zz does not exist.",
     );
   });
@@ -78,7 +82,10 @@ describe("classifyError", () => {
   it("recognizes the locked database, also with a German system language", () => {
     const e = classifyError(failed, "33:48: execution error: MoneyMoney got an error: Locked database. (-2720)");
     assert.equal(e.code, "DATABASE_LOCKED");
-    const de = classifyError(failed, "33:48: execution error: „MoneyMoney“ hat einen Fehler erhalten: Locked database. (-2720)");
+    const de = classifyError(
+      failed,
+      "33:48: execution error: „MoneyMoney“ hat einen Fehler erhalten: Locked database. (-2720)",
+    );
     assert.equal(de.code, "DATABASE_LOCKED");
   });
 
@@ -105,11 +112,17 @@ describe("classifyError", () => {
   });
 
   it("maps AppleScript's own Apple Event timeout to TIMEOUT", () => {
-    assert.equal(classifyError(failed, "execution error: MoneyMoney got an error: AppleEvent timed out. (-1712)").code, "TIMEOUT");
+    assert.equal(
+      classifyError(failed, "execution error: MoneyMoney got an error: AppleEvent timed out. (-1712)").code,
+      "TIMEOUT",
+    );
   });
 
   it("maps buffer overflow, timeout and missing osascript", () => {
-    assert.equal(classifyError({ code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", killed: true }, "").code, "RESULT_TOO_LARGE");
+    assert.equal(
+      classifyError({ code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", killed: true }, "").code,
+      "RESULT_TOO_LARGE",
+    );
     assert.equal(classifyError({ code: null, killed: true }, "").code, "TIMEOUT");
     assert.equal(classifyError({ code: "ENOENT", killed: false }, "").code, "UNSUPPORTED_PLATFORM");
     assert.equal(classifyError({ code: "ABORT_ERR", killed: true }, "").code, "CANCELLED");

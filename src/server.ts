@@ -22,9 +22,7 @@ import {
 } from "./tools/transactions.ts";
 import { createBankTransfer, transferInputSchema, transferOutputSchema } from "./tools/transfer.ts";
 
-export const VERSION: string = JSON.parse(
-  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-).version;
+export const VERSION: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 export interface ServerOptions {
   /** Registers create_bank_transfer. Off by default, so the server is read-only. */
@@ -154,7 +152,13 @@ export function createServer(options: ServerOptions = {}): McpServer {
       description:
         "Find transactions by text and/or amount, for example to check whether an invoice was paid. Searches the last 12 months unless fromDate/toDate say otherwise; ranges of several years work but take a few seconds per year. Needs at least one of search, amountMin or amountMax. Counterparty IBANs come masked unless includeSensitive is true.",
       inputSchema: z
-        .strictObject({ ...filterShape, ...matchShape, ...sensitiveShape, limit: limitSchema(100), offset: offsetSchema })
+        .strictObject({
+          ...filterShape,
+          ...matchShape,
+          ...sensitiveShape,
+          limit: limitSchema(100),
+          offset: offsetSchema,
+        })
         .superRefine((value, ctx) => {
           checkFilter(value, ctx);
           if (!value.search && value.amountMin === undefined && value.amountMax === undefined) {
@@ -188,7 +192,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
             .min(1)
             .max(1000)
             .default(50)
-            .describe("Maximum groups (default 50): the largest expenses first, or the most recent months in calendar order"),
+            .describe(
+              "Maximum groups (default 50): the largest expenses first, or the most recent months in calendar order",
+            ),
         })
         .superRefine(checkFilter),
       outputSchema: summaryOutputSchema,
