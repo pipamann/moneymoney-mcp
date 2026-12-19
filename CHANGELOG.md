@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 (unveröffentlicht)
+
+**Neu**
+- `edit_transaction` setzt Kategorie, Kommentar und Häkchen eines Umsatzes. Es kommt nur mit dem neuen Schalter `--enable-editing` (`MONEYMONEY_ENABLE_EDITING=true`, in der Claude-Desktop-Erweiterung „Allow editing transactions") dazu, unabhängig von Überweisungen. Der Server prüft ID und Buchungsdatum vor dem Schreiben und gibt die vorherigen Werte zurück, weil MoneyMoney kein Rückgängig kennt.
+- `create_bank_transfer` kann Überweisungen mit `target: "outbox"` ohne Fenster in den Ausgangskorb legen. Standard bleibt das Überweisungsfenster; gesendet wird weiterhin nur mit TAN in MoneyMoney.
+
 ## 0.5.1 (unveröffentlicht)
 
 **Geändert**

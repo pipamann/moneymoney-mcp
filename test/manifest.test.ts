@@ -19,7 +19,7 @@ describe("Claude Desktop extension manifest", () => {
   });
 
   it("lists every tool the server can offer", async () => {
-    const client = await connect({ runner: fakeMoneyMoney().runner, enableTransfers: true });
+    const client = await connect({ runner: fakeMoneyMoney().runner, enableTransfers: true, enableEditing: true });
     const { tools } = await client.listTools();
     assert.deepEqual(
       manifest.tools.map((t: { name: string }) => t.name).sort(),
@@ -28,10 +28,15 @@ describe("Claude Desktop extension manifest", () => {
     await client.close();
   });
 
-  it("stays read-only until the user switches transfers on", () => {
-    const setting = manifest.user_config.enable_transfers;
-    assert.equal(setting.type, "boolean");
-    assert.equal(setting.default, false);
-    assert.equal(manifest.server.mcp_config.env.MONEYMONEY_ENABLE_TRANSFERS, "${user_config.enable_transfers}");
+  it("stays read-only until the user switches transfers or editing on", () => {
+    for (const [key, variable] of [
+      ["enable_transfers", "MONEYMONEY_ENABLE_TRANSFERS"],
+      ["enable_editing", "MONEYMONEY_ENABLE_EDITING"],
+    ] as const) {
+      const setting = manifest.user_config[key];
+      assert.equal(setting.type, "boolean");
+      assert.equal(setting.default, false);
+      assert.equal(manifest.server.mcp_config.env[variable], "${user_config." + key + "}");
+    }
   });
 });

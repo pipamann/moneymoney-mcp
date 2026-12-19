@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![macOS only](https://img.shields.io/badge/platform-macOS-lightgrey?logo=apple)](https://moneymoney.app/)
 
-Lass deinen KI-Assistenten deine Finanzen aus [MoneyMoney](https://moneymoney.app/) auswerten: Kontostände, Umsätze, Kategorien, Budgets und Depot, per natürlicher Sprache. Der Server liest standardmäßig nur. Optional kann er Überweisungen vorbereiten; abschicken kannst nur du selbst, mit TAN in MoneyMoney.
+Lass deinen KI-Assistenten deine Finanzen aus [MoneyMoney](https://moneymoney.app/) auswerten: Kontostände, Umsätze, Kategorien, Budgets und Depot, per natürlicher Sprache. Der Server liest standardmäßig nur. Optional kann er Überweisungen vorbereiten und Umsätze kategorisieren, kommentieren und abhaken. Abschicken kannst nur du selbst, mit TAN in MoneyMoney.
 
 **Mit oder ohne MoneyMoney-Abo?** Seit Version 3.0.1 bringt MoneyMoney mit [KI Connect](https://moneymoney.app/ki-connect/) einen eigenen MCP-Server mit, allerdings nur im Abo. Dieser Server braucht kein Abo, eine gekaufte Lizenz reicht. Hast du ein Abo, sieh dir zuerst KI Connect an: Es kann mehr und lässt dich Konten einzeln freigeben. [Zum Vergleich](#ki-connect-oder-dieser-server)
 
@@ -21,7 +21,8 @@ Lass deinen KI-Assistenten deine Finanzen aus [MoneyMoney](https://moneymoney.ap
 | *„Erstelle eine Übersicht meiner Ausgaben nach Kategorie für Q1"* | Gruppiert Einnahmen und Ausgaben nach Kategorie, Monat, Empfänger oder Konto |
 | *„Wurde die Rechnung 4711 bezahlt?"* | Durchsucht Verwendungszweck, Empfänger, IBAN und SEPA-Referenzen |
 | *„Wie steht mein Depot?"* | Zeigt Positionen mit Kurs, Wert und Gewinn |
-| *„Überweise 50 € an Max Mustermann, IBAN DE89…"* oder *„wie im Oktober an die Stadtwerke"* | Öffnet ein vorausgefülltes Überweisungsfenster in MoneyMoney — mit direkter IBAN oder aus einer früheren Buchung (nur wenn eingeschaltet, siehe unten) |
+| *„Überweise 50 € an Max Mustermann, IBAN DE89…"* oder *„wie im Oktober an die Stadtwerke"* | Öffnet ein vorausgefülltes Überweisungsfenster in MoneyMoney oder legt die Überweisung in den Ausgangskorb, mit direkter IBAN oder aus einer früheren Buchung (nur wenn eingeschaltet, siehe unten) |
+| *„Ordne die REWE-Umsätze vom November der Kategorie Lebensmittel zu"* | Setzt Kategorie, Kommentar oder Häkchen der Umsätze (nur wenn eingeschaltet, siehe unten) |
 
 ---
 
@@ -59,7 +60,7 @@ claude mcp add --scope user moneymoney -- npx -y moneymoney-mcp
 1. [`moneymoney-mcp.mcpb`](https://github.com/pipamann/moneymoney-mcp/releases/latest/download/moneymoney-mcp.mcpb) herunterladen.
 2. Die Datei per Doppelklick öffnen und in Claude Desktop auf „Installieren" klicken.
 
-Danach steht die Erweiterung unter Einstellungen → Erweiterungen. Dort kannst du auch das Vorbereiten von Überweisungen einschalten (siehe unten). Neue Versionen gibt es unter demselben Link.
+Danach steht die Erweiterung unter Einstellungen → Erweiterungen. Dort kannst du auch das Vorbereiten von Überweisungen und das Bearbeiten von Umsätzen einschalten (siehe unten). Neue Versionen gibt es unter demselben Link.
 
 **Alternativ über die JSON-Konfiguration** (braucht Node.js): Einstellungen → Entwickler → „Konfiguration bearbeiten" öffnet `~/Library/Application Support/Claude/claude_desktop_config.json`. Dort eintragen:
 
@@ -171,7 +172,7 @@ claude mcp add --scope user moneymoney -- npx -y moneymoney-mcp --enable-transfe
 
 In JSON-Konfigurationen sieht das so aus: `"args": ["-y", "moneymoney-mcp", "--enable-transfers"]`. Wo sich keine Argumente anhängen lassen, wirkt die Umgebungsvariable `MONEYMONEY_ENABLE_TRANSFERS=true` (oder `1`) genauso, in JSON `"env": { "MONEYMONEY_ENABLE_TRANSFERS": "true" }`. Jeder andere Wert lässt den Server rein lesend.
 
-Das Tool öffnet in MoneyMoney ein vorausgefülltes Überweisungsfenster. **Es wird nichts gesendet**, bis du die Überweisung dort prüfst und mit TAN bestätigst. Die Option von MoneyMoney, Überweisungen still in den Ausgangskorb zu legen, nutzt der Server nicht. IBAN-Prüfsumme, BIC, Betrag und SEPA-Feldlängen werden vorher geprüft.
+Standardmäßig öffnet das Tool in MoneyMoney ein vorausgefülltes Überweisungsfenster. Mit `target: "outbox"` legt es die Überweisung stattdessen ohne Fenster in den Ausgangskorb, etwa wenn du mehrere Rechnungen auf einmal vorbereiten lässt. **Es wird nichts gesendet**, bis du die Überweisung in MoneyMoney prüfst und mit TAN bestätigst. IBAN-Prüfsumme, BIC, Betrag und SEPA-Feldlängen werden vorher geprüft. Terminüberweisungen (`scheduledDate`) und Echtzeitüberweisungen (`instant`) gehen in beiden Fällen.
 
 **Zwei Wege für den Empfänger:**
 - **Direkt:** Empfängername (`recipientName`), `iban` und optional `bic` direkt angeben — praktisch für neue Empfänger oder Daten aus einer Rechnung.
@@ -180,6 +181,18 @@ Das Tool öffnet in MoneyMoney ein vorausgefülltes Überweisungsfenster. **Es w
 Bezahlt wird nur von einem Konto mit gültiger IBAN; Bargeldkonten haben keine. Gruppen, Depots, Kreditkarten, Festgeld- und PayPal-Konten lehnt der Server auch dann ab, wenn MoneyMoney zu ihnen eine IBAN führt (manche Kreditkarten haben eine Abrechnungs-IBAN), ebenso einen Kontonamen, den er nicht kennt. Ob die Bank von dort überweisen lässt, entscheidet am Ende MoneyMoney.
 
 **Claude Code im Auto-Modus:** Der Classifier entscheidet selbst über Werkzeuge, für die keine Regel besteht, und kann das Vorbereiten einer Überweisung blockieren. Eine eigene Regel in `~/.claude/settings.json` entscheidet vorab: `"mcp__moneymoney__create_bank_transfer"` unter `permissions.allow` öffnet das Fenster ohne Rückfrage, unter `permissions.ask` fragt Claude Code jedes Mal nach. Gesendet wird in beiden Fällen erst mit deiner TAN in MoneyMoney.
+
+---
+
+## Umsätze bearbeiten (optional)
+
+Das Tool `edit_transaction` setzt Kategorie, Kommentar und Häkchen eines Umsatzes. Es kommt nur dazu, wenn du es einschaltest, unabhängig vom Schalter für Überweisungen: in der Claude-Desktop-Erweiterung mit „Allow editing transactions", sonst mit `--enable-editing` oder `MONEYMONEY_ENABLE_EDITING=true` (oder `1`).
+
+```bash
+claude mcp add --scope user moneymoney -- npx -y moneymoney-mcp --enable-editing
+```
+
+Der Assistent übergibt ID und Buchungsdatum des Umsatzes aus der Suche. Der Server prüft beides, bevor er etwas ändert, damit eine falsche ID nicht einen anderen Umsatz trifft. Die Änderung wirkt sofort, und MoneyMoney kennt kein Rückgängig. Das Tool gibt deshalb die vorherigen Werte zurück, mit denen der Assistent eine Änderung wieder zurücknehmen kann. Ein neuer Kommentar ersetzt den alten.
 
 ---
 
@@ -194,7 +207,8 @@ Bezahlt wird nur von einem Konto mit gültiger IBAN; Bargeldkonten haben keine. 
 | `summarize_transactions` | Einnahmen, Ausgaben und Saldo je Kategorie, Monat, Empfänger oder Konto, über alle passenden Umsätze. |
 | `export_transactions_to_file` | Schreibt alle passenden Umsätze des Zeitraums in eine JSON-Datei im temporären Ordner und gibt nur den Pfad zurück. Nimmt dieselben Filter wie die Suche. Nützlich für Assistenten, die lokale Dateien lesen können, z. B. Claude Code. |
 | `export_portfolio` | Depotpositionen mit Stückzahl, Kurs, Wert, Einstandskurs und Gewinn, dazu der Gesamtwert je Währung. |
-| `create_bank_transfer` | Nur wenn eingeschaltet (siehe oben): öffnet eine vorausgefüllte Überweisung zur Prüfung in MoneyMoney — mit direkter IBAN oder aus einer früheren Buchung (`recipientFrom`). |
+| `create_bank_transfer` | Nur wenn eingeschaltet (siehe oben): bereitet eine Überweisung zur Prüfung in MoneyMoney vor, im Überweisungsfenster oder im Ausgangskorb (`target`), mit direkter IBAN oder aus einer früheren Buchung (`recipientFrom`). |
+| `edit_transaction` | Nur wenn eingeschaltet (siehe oben): setzt Kategorie, Kommentar und Häkchen eines Umsatzes und gibt die vorherigen Werte zurück. |
 
 Zeiträume über mehrere Jahre funktionieren. Der Server holt sie jahresweise ab, damit auch große Datenbanken nicht an Zeit- oder Speichergrenzen stoßen. Rechne mit einigen Sekunden pro Jahr.
 
@@ -208,13 +222,13 @@ Alle Umsatz-Tools filtern nach Konto, Kategorie, Zeitraum und mit `direction` na
 
 **Was KI Connect besser kann**
 - Du gibst Konten einzeln frei, Lesen und Schreiben getrennt, und MoneyMoney protokolliert jeden Zugriff. Dieser Server sieht immer alle Konten.
-- Es bereitet auch Sammelüberweisungen, Lastschriften und Daueraufträge vor. Dieser Server öffnet nur eine einzelne Überweisung.
-- Die KI kann Daten in MoneyMoney pflegen: Kategorien, Regeln, Budgets, Kommentare.
+- Es bereitet auch Sammelüberweisungen, Lastschriften und Daueraufträge vor. Dieser Server bereitet nur einzelne Überweisungen vor.
+- Die KI kann mehr Daten in MoneyMoney pflegen: neben Kategorie und Kommentar eines Umsatzes auch die Kategorien selbst, Regeln, Budgets und Splitbuchungen.
 - Es kommt vom Hersteller und wird mit MoneyMoney aktualisiert.
 
 **Was für diesen Server spricht**
 - Er braucht kein Abo.
-- Er liest standardmäßig nur und ändert nie etwas an deinen Daten.
+- Er liest standardmäßig nur. Überweisungen und das Bearbeiten von Umsätzen schaltest du einzeln ein.
 - Die Suche verzeiht Schreibweisen: „Müller" findet auch „MUELLER".
 - Er exportiert Umsätze in eine Datei, zum Weiterverarbeiten.
 
@@ -223,10 +237,10 @@ Alle Umsatz-Tools filtern nach Konto, Kategorie, Zeitraum und mit `direction` na
 | **MoneyMoney-Abo** | nötig (Basic oder Pro) | nicht nötig, eine gekaufte Lizenz reicht |
 | **Zugriff** | je Konto freigegeben, Lesen und Schreiben getrennt, mit Protokoll in MoneyMoney | alle Konten, standardmäßig nur lesend |
 | **Auswertung** | Umsätze, Kategorien und Depot mit Summen, dazu Daueraufträge, Ausgangskorb und Kontoauszüge | Umsätze, Kategorien und Depot mit Summen, dazu Export der Umsätze in eine JSON-Datei |
-| **Daten pflegen** | Kategorien, Regeln, Budgets, Kommentare, Splitbuchungen | nein |
-| **Zahlungen vorbereiten** | Überweisungen, Sammelüberweisungen, Lastschriften, Daueraufträge | einzelne Überweisung, nur wenn eingeschaltet |
+| **Daten pflegen** | Kategorien, Regeln, Budgets, Kommentare, Splitbuchungen | Kategorie, Kommentar und Häkchen eines Umsatzes, nur wenn eingeschaltet |
+| **Zahlungen vorbereiten** | Überweisungen, Sammelüberweisungen, Lastschriften, Daueraufträge | einzelne Überweisungen, im Fenster oder Ausgangskorb, nur wenn eingeschaltet |
 
-Gesendet wird bei beiden nur mit deiner TAN. Nimm KI Connect, wenn du ein Abo hast und einzelne Konten vor der KI verbergen oder sie Daten in MoneyMoney pflegen lassen willst. Dieser Server passt, wenn du kein Abo hast oder nur lesen und auswerten willst.
+Gesendet wird bei beiden nur mit deiner TAN. Nimm KI Connect, wenn du ein Abo hast und einzelne Konten vor der KI verbergen willst oder mehr brauchst, als dieser Server kann. Dieser Server passt, wenn du kein Abo hast oder vor allem lesen und auswerten willst.
 
 **Beide zugleich** geht, umgeht aber die Freigaben von KI Connect: Dieser Server sieht auch Konten, die du dort nicht freigegeben hast. MoneyMoney empfiehlt deshalb, AppleScript abzuschalten, wenn KI-Assistenten nur über KI Connect zugreifen sollen.
 
@@ -242,7 +256,7 @@ Die Claude-Desktop-Erweiterungen kommen sich nicht in die Quere, sie heißen „
 
 ## Sicherheit und Datenschutz
 
-- **Nur lesend, solange du nichts anderes einschaltest.** Das Überweisungs-Tool gibt es nur mit dem Schalter in der Erweiterung, `--enable-transfers` oder `MONEYMONEY_ENABLE_TRANSFERS=true`, und auch dann schickt es nichts ab.
+- **Nur lesend, solange du nichts anderes einschaltest.** Das Überweisungs-Tool gibt es nur mit dem Schalter in der Erweiterung, `--enable-transfers` oder `MONEYMONEY_ENABLE_TRANSFERS=true`, und auch dann schickt es nichts ab. Das Bearbeiten von Umsätzen hat einen eigenen Schalter (`--enable-editing`); diese Änderungen wirken sofort.
 - **Der AppleScript-Zugriff reicht weiter als dieser Server.** Skripte können darüber alle Konten und Umsätze lesen und Zahlungen anlegen. Dass dieser Server nur liest, begrenzt ihn selbst, nicht AppleScript: Ein Assistent, der Terminal-Befehle ausführen darf, z. B. Claude Code, könnte MoneyMoney auch direkt ansprechen. Brauchst du den Zugriff nicht mehr, schalte ihn in MoneyMoney unter Einstellungen → Sicherheit ab (seit 3.0.2).
 - **Deine Daten gehen an deinen KI-Anbieter.** Der Server selbst baut keine Netzwerkverbindung auf. Was ein Tool zurückgibt, landet aber im Chat und damit beim Anbieter des Modells (z. B. Anthropic, OpenAI, Google), außer du nutzt ein lokales Modell. Frag nur nach dem, was du teilen möchtest.
 - **Deine Kontonummern sind maskiert.** In der Kontenliste und bei der Gegenseite eines Umsatzes bleiben nur Ländercode und die letzten vier Stellen sichtbar, von Nummern unter acht Zeichen gar nichts. Die vollen Nummern, bei Umsätzen auch die BIC, gibt es nur mit `includeSensitive`; solche Aufrufe zeigt dir dein Client an. Umsatztexte wie der Verwendungszweck kommen aber so, wie sie in MoneyMoney stehen, und können Namen, Adressen oder auch eine IBAN enthalten.

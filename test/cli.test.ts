@@ -16,13 +16,15 @@ async function start(args: string[], env: Record<string, string> = {}) {
   const client = new Client({ name: "test", version: "0" });
   await client.connect(transport);
   let canTransfer: boolean;
+  let canEdit: boolean;
   try {
     const { tools } = await client.listTools();
     canTransfer = tools.some((t) => t.name === "create_bank_transfer");
+    canEdit = tools.some((t) => t.name === "edit_transaction");
   } finally {
     await client.close();
   }
-  return { canTransfer, stderr };
+  return { canTransfer, canEdit, stderr };
 }
 
 describe("moneymoney-mcp command", () => {
@@ -51,6 +53,19 @@ describe("moneymoney-mcp command", () => {
       Object.fromEntries(cases.map(([value], i) => [String(value), results[i]!.canTransfer])),
       Object.fromEntries(cases.map(([value, expected]) => [String(value), expected])),
     );
+  });
+
+  it("enables editing with --enable-editing or MONEYMONEY_ENABLE_EDITING, independently of transfers", async () => {
+    const flag = await start(["--enable-editing"]);
+    assert.deepEqual([flag.canEdit, flag.canTransfer], [true, false]);
+    assert.match(flag.stderr, /editing enabled/);
+    const both = await start(["--enable-transfers"], { MONEYMONEY_ENABLE_EDITING: "1" });
+    assert.deepEqual([both.canEdit, both.canTransfer], [true, true]);
+    assert.match(both.stderr, /transfers and editing enabled/);
+    const typo = await start([], { MONEYMONEY_ENABLE_EDITING: "yes" });
+    assert.equal(typo.canEdit, false);
+    assert.match(typo.stderr, /Ignoring MONEYMONEY_ENABLE_EDITING="yes"/);
+    assert.equal((await start([])).canEdit, false);
   });
 
   it("refuses unknown options instead of ignoring them", () => {

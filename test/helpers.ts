@@ -212,7 +212,7 @@ export function fakeMoneyMoney(transactions: RawTx[] = [], options: FakeOptions 
       list.sort((a, b) => a.bookingDate.getTime() - b.bookingDate.getTime());
       return xml({ creator: "Test", transactions: list });
     }
-    if (script.includes("create bank transfer")) return "";
+    if (script.includes("create bank transfer") || script.includes("set transaction")) return "";
     throw new Error(`fake MoneyMoney does not know: ${script}`);
   };
   return { runner, calls };

@@ -71,6 +71,12 @@ export const transferInputSchema = z
       .describe("SEPA purpose code"),
     instant: z.boolean().default(false).describe("Instant transfer (Echtzeitüberweisung)"),
     scheduledDate: daySchema.optional().describe("Execution date for a future transfer, YYYY-MM-DD"),
+    target: z
+      .enum(["window", "outbox"])
+      .default("window")
+      .describe(
+        "window (default): open the transfer pre-filled in MoneyMoney's payment window. outbox: save it to MoneyMoney's outbox without opening a window, e.g. for several transfers or when the user asks for it",
+      ),
   })
   .superRefine((value, ctx) => {
     if (value.recipientFrom && (value.iban !== undefined || value.bic !== undefined)) {
@@ -98,6 +104,7 @@ export const transferOutputSchema = z.object({
   purpose: z.string().optional(),
   instant: z.boolean(),
   scheduledDate: z.string().optional(),
+  target: z.enum(["window", "outbox"]),
 });
 
 export type TransferParams = z.infer<typeof transferInputSchema>;
@@ -154,9 +161,9 @@ async function recipientOf(
 }
 
 /**
- * Open MoneyMoney's transfer window, pre-filled. Deliberately never passes
- * `into "outbox"`, which would save the transfer without showing it: the
- * user always reviews the transfer and confirms it with a TAN in MoneyMoney.
+ * Open MoneyMoney's transfer window, pre-filled, or with `target: "outbox"` save the
+ * transfer to the outbox without showing it. Either way nothing is sent: the user
+ * reviews the transfer and confirms it with a TAN in MoneyMoney.
  */
 export async function createBankTransfer(
   runner: ScriptRunner,
@@ -195,12 +202,15 @@ export async function createBankTransfer(
       ["purpose code", params.purposeCode],
       ["instrument code", params.instant ? "INST" : undefined],
       ["scheduled date", params.scheduledDate],
+      ["into", params.target === "outbox" ? "outbox" : undefined],
     ]),
     signal,
   );
   return {
     message:
-      "Opened a pre-filled transfer in MoneyMoney. Nothing has been sent: the user has to review it there and confirm it with a TAN." +
+      (params.target === "outbox"
+        ? "Saved the transfer to MoneyMoney's outbox. Nothing has been sent: the user has to review it there and send it with a TAN."
+        : "Opened a pre-filled transfer in MoneyMoney. Nothing has been sent: the user has to review it there and confirm it with a TAN.") +
       (iban ? "" : " The recipient's IBAN is still empty; the user enters it there."),
     fromAccount: fromLabel,
     recipientName,
@@ -209,5 +219,6 @@ export async function createBankTransfer(
     purpose: params.purpose,
     instant: params.instant,
     scheduledDate: params.scheduledDate,
+    target: params.target,
   };
 }

@@ -149,6 +149,27 @@ describe("createBankTransfer", () => {
     assert.doesNotMatch(script, /outbox|into/);
   });
 
+  it("saves to the outbox only when asked, with date and instant code as before", async () => {
+    const { runner, calls } = fakeMoneyMoney(EARLIER);
+    const base = { fromAccount: "Girokonto", recipientName: "Max", iban: "DE89370400440532013000", amount: 10 };
+    assert.equal(transferInputSchema.parse(base).target, "window", "the window stays the default");
+    assert.equal(transferInputSchema.safeParse({ ...base, target: "send" }).success, false);
+
+    const result = await createBankTransfer(
+      runner,
+      transferInputSchema.parse({ ...base, target: "outbox", scheduledDate: "2026-10-30" }),
+      now,
+    );
+    assert.match(result.message, /outbox\. Nothing has been sent/);
+    assert.equal(result.target, "outbox");
+    const { script, args } = calls.at(-1)!;
+    assert.match(script, /scheduled date \(item 4 of argv\) into \(item 5 of argv\)\nend run$/);
+    assert.deepEqual(args.slice(-2), ["2026-10-30", "outbox"]);
+
+    await createBankTransfer(runner, transferInputSchema.parse({ ...base, target: "outbox", instant: true }), now);
+    assert.deepEqual(calls.at(-1)!.args.slice(-2), ["INST", "outbox"]);
+  });
+
   it("copies name, IBAN and BIC from any earlier booked transaction (outgoing, incoming, or direct debit)", async () => {
     const { runner, calls } = fakeMoneyMoney(EARLIER);
     const params = transferInputSchema.parse({

@@ -5,21 +5,28 @@ import { createServer, VERSION } from "./server.ts";
 
 const USAGE = `moneymoney-mcp ${VERSION}: MCP server for the MoneyMoney banking app (macOS)
 
-Usage: moneymoney-mcp [--enable-transfers]
+Usage: moneymoney-mcp [--enable-transfers] [--enable-editing]
 
-  --enable-transfers  Add the create_bank_transfer tool. It opens a pre-filled
-                      transfer in MoneyMoney; nothing is sent until you confirm
-                      it there with a TAN. Without it the server is read-only.
+  --enable-transfers  Add the create_bank_transfer tool. It prepares a transfer
+                      in MoneyMoney's payment window or outbox; nothing is sent
+                      until you confirm it there with a TAN.
+  --enable-editing    Add the edit_transaction tool. It sets category, comment
+                      and checkmark of a transaction in MoneyMoney.
   --help              Show this help.
   --version           Show the version.
 
+Without these options the server is read-only.
+
 Environment:
-  MONEYMONEY_ENABLE_TRANSFERS=true  Same as --enable-transfers. 1 works too;
-                                    any other value keeps the server read-only.`;
+  MONEYMONEY_ENABLE_TRANSFERS=true  Same as --enable-transfers.
+  MONEYMONEY_ENABLE_EDITING=true    Same as --enable-editing.
+                                    1 works too; any other value leaves it off.`;
 
 let enableTransfers = false;
+let enableEditing = false;
 for (const arg of process.argv.slice(2)) {
   if (arg === "--enable-transfers") enableTransfers = true;
+  else if (arg === "--enable-editing") enableEditing = true;
   else if (arg === "--help" || arg === "-h") {
     console.log(USAGE);
     process.exit(0);
@@ -34,14 +41,19 @@ for (const arg of process.argv.slice(2)) {
 }
 
 // For clients that cannot add a flag conditionally: the Claude Desktop extension maps its
-// settings toggle to this variable. Only exact values count, so a typo stays read-only.
-const fromEnv = process.env.MONEYMONEY_ENABLE_TRANSFERS;
-if (fromEnv === "true" || fromEnv === "1") enableTransfers = true;
-else if (fromEnv && fromEnv !== "false" && fromEnv !== "0") {
-  console.error(`Ignoring MONEYMONEY_ENABLE_TRANSFERS=${JSON.stringify(fromEnv)}: only true or 1 enable transfers.`);
+// settings toggles to these variables. Only exact values count, so a typo stays off.
+function envSwitch(name: string): boolean {
+  const value = process.env[name];
+  if (value === "true" || value === "1") return true;
+  if (value && value !== "false" && value !== "0") {
+    console.error(`Ignoring ${name}=${JSON.stringify(value)}: only true or 1 switch it on.`);
+  }
+  return false;
 }
+if (envSwitch("MONEYMONEY_ENABLE_TRANSFERS")) enableTransfers = true;
+if (envSwitch("MONEYMONEY_ENABLE_EDITING")) enableEditing = true;
 
-const handle = serveStdio(() => createServer({ enableTransfers }), {
+const handle = serveStdio(() => createServer({ enableTransfers, enableEditing }), {
   // Transport and handshake failures are only reported here.
   onerror: (error) => console.error("moneymoney-mcp:", error),
 });
@@ -52,6 +64,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
+const enabled = [enableTransfers && "transfers", enableEditing && "editing"].filter(Boolean);
 console.error(
-  `moneymoney-mcp ${VERSION} running on stdio (${enableTransfers ? "transfers enabled" : "read-only"})`,
+  `moneymoney-mcp ${VERSION} running on stdio (${enabled.length > 0 ? `${enabled.join(" and ")} enabled` : "read-only"})`,
 );
