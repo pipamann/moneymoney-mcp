@@ -12,6 +12,9 @@
 - MoneyMoney 3.0.2 hat eine eigene Freigabe für AppleScript. Ist der Zugriff dort abgeschaltet, meldet der Server `APPLESCRIPT_DISABLED` und nennt die Einstellung, statt den Fehler als allgemeinen `APPLESCRIPT_ERROR` durchzureichen. `TIMEOUT` weist auch auf eine offene Freigabefrage von MoneyMoney hin.
 - README: die neue AppleScript-Freigabe, ein Vergleich mit KI Connect, dem MCP-Server von MoneyMoney selbst, und was bei gleichem Servernamen `moneymoney` zu tun ist.
 
+**Entwicklung**
+- Biome formatiert und prüft den Code (`npm run lint`), auch in der CI. Beitrag von @bensen1, der dabei auch den gemeinsamen Ablauf der drei Umsatz-Tools zusammengefasst hat.
+
 ## 0.5.0 (2026-12-03)
 
 **Geändert**

@@ -13,7 +13,7 @@ describe("Claude Desktop extension manifest", () => {
     assert.equal(manifest.version, pkg.version);
     assert.equal(manifest.license, pkg.license);
     assert.equal(manifest.server.entry_point, pkg.bin["moneymoney-mcp"]);
-    assert.deepEqual(manifest.server.mcp_config.args, ["${__dirname}/" + manifest.server.entry_point]);
+    assert.deepEqual(manifest.server.mcp_config.args, [`\${__dirname}/${manifest.server.entry_point}`]);
     assert.deepEqual(manifest.compatibility.platforms, pkg.os);
     assert.equal(manifest.compatibility.runtimes.node, pkg.engines.node);
   });
@@ -21,10 +21,7 @@ describe("Claude Desktop extension manifest", () => {
   it("lists every tool the server can offer", async () => {
     const client = await connect({ runner: fakeMoneyMoney().runner, enableTransfers: true, enableEditing: true });
     const { tools } = await client.listTools();
-    assert.deepEqual(
-      manifest.tools.map((t: { name: string }) => t.name).sort(),
-      tools.map((t) => t.name).sort(),
-    );
+    assert.deepEqual(manifest.tools.map((t: { name: string }) => t.name).sort(), tools.map((t) => t.name).sort());
     await client.close();
   });
 
@@ -36,7 +33,11 @@ describe("Claude Desktop extension manifest", () => {
       const setting = manifest.user_config[key];
       assert.equal(setting.type, "boolean");
       assert.equal(setting.default, false);
-      assert.equal(manifest.server.mcp_config.env[variable], "${user_config." + key + "}");
+      assert.equal(
+        manifest.server.mcp_config.env[variable],
+        `\${user_config.${key}}`,
+        "MCPB placeholder the host substitutes",
+      );
     }
   });
 });

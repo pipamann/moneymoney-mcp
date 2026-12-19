@@ -42,12 +42,21 @@ describe("editTransaction", () => {
 
   it("reads categories only when the category changes, and reports empty previous values", async () => {
     const { runner, calls } = fakeMoneyMoney(TRANSACTIONS);
-    const result = await editTransaction(runner, editInputSchema.parse({ id: 8, date: "2026-10-01", comment: "Zeitung", checkmark: true }));
-    assert.equal(calls.some((c) => c.script.includes("export categories")), false);
+    const result = await editTransaction(
+      runner,
+      editInputSchema.parse({ id: 8, date: "2026-10-01", comment: "Zeitung", checkmark: true }),
+    );
+    assert.equal(
+      calls.some((c) => c.script.includes("export categories")),
+      false,
+    );
     assert.deepEqual(result.before, { comment: "", checkmark: false });
     assert.deepEqual(calls.at(-1)!.args, ["on", "Zeitung"]);
 
-    const named = await editTransaction(runner, editInputSchema.parse({ id: 8, date: "2026-10-01", category: "Haushalt\\Miete" }));
+    const named = await editTransaction(
+      runner,
+      editInputSchema.parse({ id: 8, date: "2026-10-01", category: "Haushalt\\Miete" }),
+    );
     assert.deepEqual(named.before, { category: "Sonstiges" });
     assert.deepEqual(named.after, { category: "Haushalt\\Miete" }, "a name goes to MoneyMoney as given");
   });
@@ -64,20 +73,33 @@ describe("editTransaction", () => {
       editTransaction(runner, editInputSchema.parse({ id: 7, date: "2026-10-02", checkmark: true })),
       { code: "INVALID_INPUT", message: /No transaction 7 is booked on 2026-10-02/ },
     );
-    assert.equal(calls.some((c) => c.script.includes("set transaction")), false);
+    assert.equal(
+      calls.some((c) => c.script.includes("set transaction")),
+      false,
+    );
   });
 });
 
 describe("edit_transaction tool", () => {
   it("exists only when editing is switched on", async () => {
     const off = await connect({ runner: fakeMoneyMoney().runner, enableTransfers: true });
-    assert.equal((await off.listTools()).tools.some((t) => t.name === "edit_transaction"), false);
+    assert.equal(
+      (await off.listTools()).tools.some((t) => t.name === "edit_transaction"),
+      false,
+    );
     await off.close();
 
     const on = await connect({ runner: fakeMoneyMoney(TRANSACTIONS).runner, enableEditing: true });
     const { tools } = await on.listTools();
-    assert.equal(tools.some((t) => t.name === "create_bank_transfer"), false, "editing does not enable transfers");
-    const result = await on.callTool({ name: "edit_transaction", arguments: { id: 8, date: "2026-10-01", checkmark: true } });
+    assert.equal(
+      tools.some((t) => t.name === "create_bank_transfer"),
+      false,
+      "editing does not enable transfers",
+    );
+    const result = await on.callTool({
+      name: "edit_transaction",
+      arguments: { id: 8, date: "2026-10-01", checkmark: true },
+    });
     assert.equal(result.isError, undefined);
     assert.deepEqual((result.structuredContent as { after: unknown }).after, { checkmark: true });
     await on.close();

@@ -45,6 +45,7 @@ export async function loadAccounts(runner: ScriptRunner, signal?: AbortSignal): 
 const IBAN_SHAPE = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
 
 /** Registered ISO 13616 lengths by country code; catches extra leading zeros that still pass Mod-97. */
+// biome-ignore format: one country per line would make this table 70 lines long
 const IBAN_LENGTHS: Record<string, number> = {
   AD: 24, AE: 23, AL: 28, AT: 20, AZ: 28, BA: 20, BE: 16, BG: 22, BH: 22, BR: 29,
   BY: 28, CH: 21, CR: 22, CY: 28, CZ: 24, DE: 22, DK: 18, DO: 28, EE: 20, EG: 29,

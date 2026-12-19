@@ -4,7 +4,15 @@ import { daySchema, localDay } from "../dates.ts";
 import { invalidInput, MoneyMoneyError } from "../errors.ts";
 import { roundCents } from "../money.ts";
 import { bool, num, str } from "../plist.ts";
-import { accountNames, bicOf, ibanOf, isValidIban, loadAccounts, maskAccountNumber, resolveAccount } from "./accounts.ts";
+import {
+  accountNames,
+  bicOf,
+  ibanOf,
+  isValidIban,
+  loadAccounts,
+  maskAccountNumber,
+  resolveAccount,
+} from "./accounts.ts";
 import { exportWindow } from "./transactions.ts";
 
 function hasAtMostTwoDecimals(amount: number): boolean {
@@ -127,7 +135,8 @@ async function recipientOf(
   hasExplicitName: boolean,
   signal?: AbortSignal,
 ): Promise<Recipient> {
-  const pickBooked = "Take id and date of a booked transaction from search_transactions, or pass recipientName and iban directly.";
+  const pickBooked =
+    "Take id and date of a booked transaction from search_transactions, or pass recipientName and iban directly.";
   if (ref.date > today) throw invalidInput(`recipientFrom.date ${ref.date} is in the future. ${pickBooked}`);
   const rows = await exportWindow(runner, {}, { from: ref.date, to: ref.date }, signal);
   const t = rows.find((row) => num(row.id) === ref.id);
@@ -190,18 +199,18 @@ export async function createBankTransfer(
   const bic = recipient?.bic ?? params.bic;
 
   const command = buildCommand("create bank transfer", [
-      ["from account", fromAccount],
-      ["to", recipientName],
-      ["iban", iban],
-      ["bic", bic],
-      ["amount", params.amount],
-      ["purpose", params.purpose],
-      ["endtoend reference", params.endToEndReference],
-      ["purpose code", params.purposeCode],
-      ["instrument code", params.instant ? "INST" : undefined],
-      ["scheduled date", params.scheduledDate],
-      ["into", params.target === "outbox" ? "outbox" : undefined],
-    ]);
+    ["from account", fromAccount],
+    ["to", recipientName],
+    ["iban", iban],
+    ["bic", bic],
+    ["amount", params.amount],
+    ["purpose", params.purpose],
+    ["endtoend reference", params.endToEndReference],
+    ["purpose code", params.purposeCode],
+    ["instrument code", params.instant ? "INST" : undefined],
+    ["scheduled date", params.scheduledDate],
+    ["into", params.target === "outbox" ? "outbox" : undefined],
+  ]);
   try {
     await runCommand(runner, command, signal);
   } catch (e) {

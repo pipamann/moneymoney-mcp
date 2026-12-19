@@ -65,6 +65,5 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 const enabled = [enableTransfers && "transfers", enableEditing && "editing"].filter(Boolean);
-console.error(
-  `moneymoney-mcp ${VERSION} running on stdio (${enabled.length > 0 ? `${enabled.join(" and ")} enabled` : "read-only"})`,
-);
+const mode = enabled.length > 0 ? `${enabled.join(" and ")} enabled` : "read-only";
+console.error(`moneymoney-mcp ${VERSION} running on stdio (${mode})`);

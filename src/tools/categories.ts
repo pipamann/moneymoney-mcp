@@ -68,8 +68,12 @@ export function buildCategoryTree(raw: RawCategory[]): Category[] {
     };
     nodes.set(item, node);
     const parent = ancestors.length > 0 ? nodes.get(ancestors[ancestors.length - 1]!) : undefined;
-    if (parent) (parent.children ??= []).push(node);
-    else root.push(node);
+    if (parent) {
+      parent.children ??= [];
+      parent.children.push(node);
+    } else {
+      root.push(node);
+    }
   });
   return root;
 }

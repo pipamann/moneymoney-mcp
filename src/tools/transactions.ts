@@ -3,7 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as z from "zod";
 import { buildCommand, runCommand, type ScriptRunner } from "../applescript.ts";
-import { addDays, type DayRange, daySchema, daysIn, formatDay, localDay, windowEndingOn, yearsBefore } from "../dates.ts";
+import {
+  addDays,
+  type DayRange,
+  daySchema,
+  daysIn,
+  formatDay,
+  localDay,
+  windowEndingOn,
+  yearsBefore,
+} from "../dates.ts";
 import { checkCancelled, invalidInput, MoneyMoneyError } from "../errors.ts";
 import { fromUnits, toUnits } from "../money.ts";
 import { bool, date, dictArray, num, parsePlist, str } from "../plist.ts";
@@ -32,7 +41,9 @@ export const filterShape = {
     .describe("First booking date, YYYY-MM-DD. Default: 12 months before today, or before toDate if that is earlier"),
   toDate: daySchema
     .optional()
-    .describe("Last booking date, YYYY-MM-DD, inclusive. Default: today. Use a future date to include scheduled transactions"),
+    .describe(
+      "Last booking date, YYYY-MM-DD, inclusive. Default: today. Use a future date to include scheduled transactions",
+    ),
   direction: z.enum(["in", "out"]).optional().describe("in: only money received, out: only money paid"),
 };
 
@@ -254,6 +265,7 @@ const UMLAUTS: Record<string, string> = { ä: "ae", ö: "oe", ü: "ue", ß: "ss"
 export function fold(text: string): string {
   const lower = text.toLowerCase();
   // Most bank texts are plain ASCII; skip Unicode normalization for them.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: \x00-\x7f is an intentional ASCII range test (matches any non-ASCII char).
   if (!/[^\x00-\x7f]/.test(lower)) return lower.replace(/[^a-z0-9]+/g, " ").trim();
   return lower
     .normalize("NFC")
@@ -468,20 +480,39 @@ function currencyTotals(totals: Totals): z.infer<typeof totalsSchema> {
 
 type Sensitive = { includeSensitive?: boolean };
 
+/**
+ * Shared scaffolding for the three scanning tools: resolve the range, load the
+ * labels, then scan every matching transaction of the range, feeding each one to
+ * `visit` and adding it to the per-currency totals. Each tool only supplies what
+ * it does with a transaction and turns the returned pieces into its own result.
+ */
+async function scanRange(
+  runner: ScriptRunner,
+  params: Filter & Match,
+  now: Date,
+  hooks: ScanHooks,
+  visit: (t: RawTransaction, labels: Labels) => void,
+): Promise<{ range: DayRange; labels: Labels; totals: Totals }> {
+  const today = localDay(now);
+  const range = resolveRange(params, today);
+  const { labels, account } = await prepare(runner, params, hooks.signal);
+  const totals = new Totals();
+  await scan(runner, { account, category: params.category }, range, today, matcher(params), hooks, (t) => {
+    totals.add(str(t.currency) ?? "", num(t.amount) ?? 0);
+    visit(t, labels);
+  });
+  return { range, labels, totals };
+}
+
 export async function listTransactions(
   runner: ScriptRunner,
   params: Filter & Match & Sensitive & { limit: number; offset: number },
   now: Date,
   hooks: ScanHooks = {},
 ): Promise<ListResult> {
-  const today = localDay(now);
-  const range = resolveRange(params, today);
-  const { labels, account } = await prepare(runner, params, hooks.signal);
-  const totals = new Totals();
   const page: Transaction[] = [];
   let index = 0;
-  await scan(runner, { account, category: params.category }, range, today, matcher(params), hooks, (t) => {
-    totals.add(str(t.currency) ?? "", num(t.amount) ?? 0);
+  const { range, totals } = await scanRange(runner, params, now, hooks, (t, labels) => {
     if (index >= params.offset && page.length < params.limit) {
       page.push(mapTransaction(t, labels, params.includeSensitive));
     }
@@ -505,13 +536,8 @@ export async function exportTransactionsToFile(
   now: Date,
   hooks: ScanHooks = {},
 ): Promise<FileResult> {
-  const today = localDay(now);
-  const range = resolveRange(params, today);
-  const { labels, account } = await prepare(runner, params, hooks.signal);
-  const totals = new Totals();
   const all: Transaction[] = [];
-  await scan(runner, { account, category: params.category }, range, today, matcher(params), hooks, (t) => {
-    totals.add(str(t.currency) ?? "", num(t.amount) ?? 0);
+  const { range, totals } = await scanRange(runner, params, now, hooks, (t, labels) => {
     all.push(mapTransaction(t, labels, params.includeSensitive));
   });
   const dir = await mkdtemp(join(tmpdir(), "moneymoney-"));
@@ -529,13 +555,9 @@ export async function summarizeTransactions(
   now: Date,
   hooks: ScanHooks = {},
 ): Promise<SummaryResult> {
-  const today = localDay(now);
-  const range = resolveRange(params, today);
-  const { labels, account } = await prepare(runner, params, hooks.signal);
-  const totals = new Totals();
   const groups = new Totals();
   let count = 0;
-  await scan(runner, { account, category: params.category }, range, today, matcher(params), hooks, (t) => {
+  const { range, totals } = await scanRange(runner, params, now, hooks, (t, labels) => {
     const currency = str(t.currency) ?? "";
     const amount = num(t.amount) ?? 0;
     const tx = mapTransaction(t, labels);
@@ -546,8 +568,7 @@ export async function summarizeTransactions(
           ? (tx.category ?? "(no category)")
           : params.groupBy === "account"
             ? (tx.account ?? "(unknown account)")
-            : (tx.name?.trim() || "(no name)");
-    totals.add(currency, amount);
+            : tx.name?.trim() || "(no name)";
     // Group per key and currency; \u0000 cannot occur in either.
     groups.add(`${key}\u0000${currency}`, amount);
     count += 1;
