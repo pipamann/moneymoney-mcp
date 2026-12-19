@@ -1,12 +1,12 @@
 # Changelog
 
-## 0.6.0 (unveröffentlicht)
+## 0.6.0 (2026-12-19)
 
 **Neu**
 - `edit_transaction` setzt Kategorie, Kommentar und Häkchen eines Umsatzes. Es kommt nur mit dem neuen Schalter `--enable-editing` (`MONEYMONEY_ENABLE_EDITING=true`, in der Claude-Desktop-Erweiterung „Allow editing transactions") dazu, unabhängig von Überweisungen. Der Server prüft ID und Buchungsdatum vor dem Schreiben und gibt die vorherigen Werte zurück, weil MoneyMoney kein Rückgängig kennt.
 - `create_bank_transfer` kann Überweisungen mit `target: "outbox"` ohne Fenster in den Ausgangskorb legen. Standard bleibt das Überweisungsfenster; gesendet wird weiterhin nur mit TAN in MoneyMoney.
 
-## 0.5.1 (unveröffentlicht)
+## 0.5.1 (2026-12-19)
 
 **Geändert**
 - MoneyMoney 3.0.2 hat eine eigene Freigabe für AppleScript. Ist der Zugriff dort abgeschaltet, meldet der Server `APPLESCRIPT_DISABLED` und nennt die Einstellung, statt den Fehler als allgemeinen `APPLESCRIPT_ERROR` durchzureichen. `TIMEOUT` weist auch auf eine offene Freigabefrage von MoneyMoney hin.

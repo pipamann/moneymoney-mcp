@@ -1,6 +1,6 @@
 {
   "name": "moneymoney-mcp",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "MCP server for MoneyMoney, the macOS banking app: read-only by default, can optionally prepare transfers",
   "type": "module",
   "bin": {
