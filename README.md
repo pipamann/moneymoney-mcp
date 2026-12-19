@@ -32,7 +32,7 @@ Lass deinen KI-Assistenten deine Finanzen aus [MoneyMoney](https://moneymoney.ap
 
 Beim ersten Zugriff fragt macOS, ob dein KI-Programm (z. B. Claude, Cursor oder das Terminal) MoneyMoney steuern darf. Erlaube das. Ändern kannst du es später unter Systemeinstellungen → Datenschutz & Sicherheit → Automation.
 
-Seit Version 3.0.2 hat MoneyMoney zusätzlich eine eigene Freigabe für AppleScript, die Schnittstelle, über die dieser Server arbeitet. Fragt MoneyMoney „AppleScript-Zugriff erlauben?", stimme zu. Ein- und ausschalten lässt sich der Zugriff in MoneyMoney unter Einstellungen → Sicherheit. Ist er aus, funktioniert dieser Server nicht.
+Seit Version 3.0.2 hat MoneyMoney zusätzlich eine eigene Freigabe für AppleScript, die Schnittstelle, über die dieser Server arbeitet. Fragt MoneyMoney „AppleScript-Zugriff erlauben?", klicke auf „Erlauben". Das Fenster nennt als Programm »osascript«, das macOS-Werkzeug, mit dem der Server MoneyMoney anspricht, und bis du antwortest, hängt die Abfrage. Ein- und ausschalten lässt sich der Zugriff in MoneyMoney unter Einstellungen → Sicherheit. Ist er aus, funktioniert dieser Server nicht.
 
 MoneyMoney bringt seit Version 3.0.1 mit KI Connect auch einen eigenen MCP-Server mit: [Welcher passt wann?](#ki-connect-oder-dieser-server)
 
@@ -248,7 +248,7 @@ Die Claude-Desktop-Erweiterungen kommen sich nicht in die Quere, sie heißen „
 | `DATABASE_LOCKED` | MoneyMoney mit deinem Passwort entsperren. |
 | `AUTOMATION_DENIED` | Systemeinstellungen → Datenschutz & Sicherheit → Automation: bei deinem KI-Programm MoneyMoney erlauben. |
 | `APPLESCRIPT_DISABLED` | Der AppleScript-Zugriff ist in MoneyMoney aus (seit 3.0.2). Unter Einstellungen → Sicherheit in MoneyMoney wieder erlauben. Hast du ihn wegen KI Connect abgeschaltet, nutze stattdessen [KI Connect](#ki-connect-oder-dieser-server). |
-| `TIMEOUT` | MoneyMoney beantwortet eine Anfrage nach der anderen, auch die anderer Programme; kurz warten und neu versuchen. Wartet noch eine Freigabefrage von macOS oder MoneyMoney auf deine Antwort? Sonst den Zeitraum verkleinern. |
+| `TIMEOUT` | MoneyMoney beantwortet eine Anfrage nach der anderen, auch die anderer Programme; kurz warten und neu versuchen. Wartet noch eine Freigabefrage von macOS oder MoneyMoney (dort für »osascript«) auf deine Antwort? Sonst den Zeitraum verkleinern. |
 | `INVALID_INPUT` mit mehreren UUIDs | Mehrere Konten oder Gruppen heißen gleich. Die Meldung nennt alle; der Assistent fragt mit der passenden UUID neu. |
 | `RESULT_TOO_LARGE` | Zeitraum verkleinern oder nach Konto filtern. |
 | Server startet nicht, `spawn npx ENOENT` | Der Client findet Node nicht. Statt `npx` den vollen Pfad eintragen, den `which npx` im Terminal ausgibt. In Claude Desktop geht es mit der Erweiterung auch ohne Node.js. |

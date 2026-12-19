@@ -23,7 +23,7 @@ const MESSAGES: Partial<Record<ErrorCode, string>> = {
   APPLESCRIPT_DISABLED:
     "AppleScript access is switched off in MoneyMoney, and this server needs it. Only the user should change that: MoneyMoney > Settings > Security. MoneyMoney recommends keeping it off while AI Connect, its own MCP server, is in use.",
   TIMEOUT:
-    "MoneyMoney did not answer in time. It handles one request at a time, so another app or session may be keeping it busy; if macOS or MoneyMoney is asking whether to allow the access, answer that first. Otherwise narrow the date range or try again.",
+    "MoneyMoney did not answer in time. It handles one request at a time, so another app or session may be keeping it busy; if macOS or MoneyMoney is asking whether to allow the access (MoneyMoney calls it osascript), answer that first. Otherwise narrow the date range or try again.",
   CANCELLED: "The request was cancelled.",
   RESULT_TOO_LARGE:
     "MoneyMoney returned more data than this server accepts in one request. Narrow the date range with fromDate/toDate or filter by account.",
