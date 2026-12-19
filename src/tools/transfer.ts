@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { buildCommand, runCommand, type ScriptRunner } from "../applescript.ts";
 import { daySchema, localDay } from "../dates.ts";
-import { invalidInput } from "../errors.ts";
+import { invalidInput, MoneyMoneyError } from "../errors.ts";
 import { roundCents } from "../money.ts";
 import { bool, num, str } from "../plist.ts";
 import { accountNames, bicOf, ibanOf, isValidIban, loadAccounts, maskAccountNumber, resolveAccount } from "./accounts.ts";
@@ -189,9 +189,7 @@ export async function createBankTransfer(
   const iban = recipient?.iban ?? params.iban;
   const bic = recipient?.bic ?? params.bic;
 
-  await runCommand(
-    runner,
-    buildCommand("create bank transfer", [
+  const command = buildCommand("create bank transfer", [
       ["from account", fromAccount],
       ["to", recipientName],
       ["iban", iban],
@@ -203,9 +201,20 @@ export async function createBankTransfer(
       ["instrument code", params.instant ? "INST" : undefined],
       ["scheduled date", params.scheduledDate],
       ["into", params.target === "outbox" ? "outbox" : undefined],
-    ]),
-    signal,
-  );
+    ]);
+  try {
+    await runCommand(runner, command, signal);
+  } catch (e) {
+    // MoneyMoney may have saved the transfer before the answer timed out. A blind retry would
+    // put it into the outbox twice, where both could go out with one TAN.
+    if (params.target === "outbox" && e instanceof MoneyMoneyError && e.code === "TIMEOUT") {
+      throw new MoneyMoneyError(
+        "TIMEOUT",
+        "MoneyMoney did not answer in time, but it may have saved the transfer to its outbox anyway. Ask the user to check the outbox before trying again.",
+      );
+    }
+    throw e;
+  }
   return {
     message:
       (params.target === "outbox"

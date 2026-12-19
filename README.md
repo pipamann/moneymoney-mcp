@@ -192,7 +192,7 @@ Das Tool `edit_transaction` setzt Kategorie, Kommentar und Häkchen eines Umsatz
 claude mcp add --scope user moneymoney -- npx -y moneymoney-mcp --enable-editing
 ```
 
-Der Assistent übergibt ID und Buchungsdatum des Umsatzes aus der Suche. Der Server prüft beides, bevor er etwas ändert, damit eine falsche ID nicht einen anderen Umsatz trifft. Die Änderung wirkt sofort, und MoneyMoney kennt kein Rückgängig. Das Tool gibt deshalb die vorherigen Werte zurück, mit denen der Assistent eine Änderung wieder zurücknehmen kann. Ein neuer Kommentar ersetzt den alten.
+Der Assistent übergibt ID und Buchungsdatum des Umsatzes aus der Suche. Der Server prüft beides, bevor er etwas ändert, damit eine vertippte ID nicht einen Umsatz von einem ganz anderen Tag trifft. Die Änderung wirkt sofort, und MoneyMoney kennt kein Rückgängig. Das Tool gibt deshalb die vorherigen Werte zurück, mit denen der Assistent eine Änderung wieder zurücknehmen kann. Ein neuer Kommentar ersetzt den alten.
 
 ---
 

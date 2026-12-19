@@ -52,6 +52,12 @@ describe("editTransaction", () => {
     assert.deepEqual(named.after, { category: "Haushalt\\Miete" }, "a name goes to MoneyMoney as given");
   });
 
+  it("falls back to the category UUID when MoneyMoney lists no such category", async () => {
+    const { runner } = fakeMoneyMoney([tx(9, "2026-10-01", -5, { categoryUuid: "c-gone" })]);
+    const result = await editTransaction(runner, editInputSchema.parse({ id: 9, date: "2026-10-01", category: "c-2" }));
+    assert.deepEqual(result.before, { category: "c-gone" });
+  });
+
   it("changes nothing when the id is not booked on that date", async () => {
     const { runner, calls } = fakeMoneyMoney(TRANSACTIONS);
     await assert.rejects(

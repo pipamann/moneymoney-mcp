@@ -10,7 +10,7 @@ export const editInputSchema = z
   .strictObject({
     id: z.number().int().describe("The transaction's id, as search_transactions or export_transactions return it"),
     date: daySchema.describe(
-      "The transaction's booking date (its date field), YYYY-MM-DD. Checked together with id, so a wrong id cannot change another transaction",
+      "The transaction's booking date (its date field), YYYY-MM-DD. Checked together with id, so an id from another day changes nothing",
     ),
     category: z
       .string()
@@ -49,8 +49,8 @@ export type EditResult = z.infer<typeof editOutputSchema>;
 
 /**
  * Set category, comment and/or checkmark of one transaction. The id is looked up on
- * its booking day first: ids are plain numbers across all accounts, so a wrong one
- * would otherwise change an unrelated transaction. MoneyMoney has no undo, so the
+ * its booking day first: ids are plain numbers across all accounts, so a mistyped one
+ * would otherwise change an unrelated transaction from any day. MoneyMoney has no undo, so the
  * result carries the previous values of every field it changes.
  */
 export async function editTransaction(
@@ -71,7 +71,8 @@ export async function editTransaction(
   if (params.category !== undefined) {
     const paths = categoryPaths(await loadCategories(runner, signal));
     const uuid = str(t.categoryUuid);
-    before.category = (uuid && paths.get(uuid)) || str(t.category) || "";
+    // Falls back to the UUID, which MoneyMoney also accepts, so the old value can always be restored.
+    before.category = (uuid && paths.get(uuid)) || str(t.category) || uuid || "";
     after.category = paths.get(params.category) ?? params.category;
   }
   if (params.comment !== undefined) {

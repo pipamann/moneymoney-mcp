@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { MoneyMoneyError } from "../src/errors.ts";
 import { exportPortfolio } from "../src/tools/portfolio.ts";
 import { createBankTransfer, transferInputSchema } from "../src/tools/transfer.ts";
 import { ACCOUNTS, fakeMoneyMoney, tx } from "./helpers.ts";
@@ -168,6 +169,19 @@ describe("createBankTransfer", () => {
 
     await createBankTransfer(runner, transferInputSchema.parse({ ...base, target: "outbox", instant: true }), now);
     assert.deepEqual(calls.at(-1)!.args.slice(-2), ["INST", "outbox"]);
+  });
+
+  it("warns against a blind retry when an outbox transfer times out", async () => {
+    const { runner } = fakeMoneyMoney([], { fail: new MoneyMoneyError("TIMEOUT") });
+    const base = { recipientName: "Max", iban: "DE89370400440532013000", amount: 10 };
+    await assert.rejects(createBankTransfer(runner, transferInputSchema.parse({ ...base, target: "outbox" }), now), {
+      code: "TIMEOUT",
+      message: /may have saved the transfer to its outbox anyway/,
+    });
+    await assert.rejects(createBankTransfer(runner, transferInputSchema.parse(base), now), {
+      code: "TIMEOUT",
+      message: /did not answer in time\. It handles one request at a time/,
+    });
   });
 
   it("copies name, IBAN and BIC from any earlier booked transaction (outgoing, incoming, or direct debit)", async () => {
