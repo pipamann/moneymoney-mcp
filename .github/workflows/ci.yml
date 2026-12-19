@@ -10,8 +10,8 @@ permissions:
 
 jobs:
   lint:
-    # Biome is platform-independent, so the cheaper Linux runner is enough.
-    runs-on: ubuntu-latest
+    # macOS: npm ci refuses a darwin-only package on Linux (EBADPLATFORM).
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
