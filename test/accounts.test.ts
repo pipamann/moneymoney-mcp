@@ -42,7 +42,11 @@ describe("ibanOf and bicOf", () => {
     assert.equal(isValidIban("DE89370400440532013000"), true);
     assert.equal(isValidIban("GB82WEST12345698765432"), true);
     assert.equal(isValidIban("DE89370400440532013001"), false);
-    assert.equal(isValidIban("DE890370400440532013000"), false, "23 chars passes mod-97 via extra leading zero, wrong length for DE");
+    assert.equal(
+      isValidIban("DE890370400440532013000"),
+      false,
+      "23 chars passes mod-97 via extra leading zero, wrong length for DE",
+    );
     assert.equal(isValidIban("DE8937040044"), false);
     assert.equal(ibanOf(" de89 3704 0044 0532 0130 00"), "DE89370400440532013000");
     assert.equal(ibanOf("max@example.com"), undefined);
@@ -104,7 +108,14 @@ describe("resolveAccount", () => {
     { name: "Reisekasse", group: false, indentation: 0, uuid: "a-3", type: "Bargeld", accountNumber: "Bargeld" },
     { name: "PayPal", group: false, indentation: 0, uuid: "a-4", accountNumber: "max@example.com" },
     { name: "PayPal Business", group: false, indentation: 0, uuid: "a-5", accountNumber: "max@example.com" },
-    { name: "Visa", group: false, indentation: 0, uuid: "a-6", type: "Credit card", accountNumber: "DE02120300000000202051" },
+    {
+      name: "Visa",
+      group: false,
+      indentation: 0,
+      uuid: "a-6",
+      type: "Credit card",
+      accountNumber: "DE02120300000000202051",
+    },
   ];
 
   it("asks back when a group and an account share the name, unless only accounts count", () => {
@@ -117,7 +128,10 @@ describe("resolveAccount", () => {
   });
 
   it("matches account numbers without digits, such as PayPal addresses", () => {
-    assert.throws(() => resolveAccount(raw, "MAX@example.com"), { code: "INVALID_INPUT", message: /matches 2 accounts/ });
+    assert.throws(() => resolveAccount(raw, "MAX@example.com"), {
+      code: "INVALID_INPUT",
+      message: /matches 2 accounts/,
+    });
   });
 
   it("lets only bank accounts with an IBAN pay a transfer", () => {

@@ -36,12 +36,24 @@
     }
   },
   "tools": [
-    { "name": "export_accounts", "description": "Accounts with type, balance and currency, plus the total per currency" },
+    {
+      "name": "export_accounts",
+      "description": "Accounts with type, balance and currency, plus the total per currency"
+    },
     { "name": "export_categories", "description": "Categories as a tree, with budgets" },
     { "name": "export_transactions", "description": "Transactions, newest first, with totals for the whole range" },
-    { "name": "search_transactions", "description": "Find transactions by text or amount, e.g. to check whether an invoice was paid; ignores case, accents and umlaut spelling" },
-    { "name": "summarize_transactions", "description": "Income, expenses and net per category, month, counterparty or account" },
-    { "name": "export_transactions_to_file", "description": "Write all transactions of a range to a private JSON file" },
+    {
+      "name": "search_transactions",
+      "description": "Find transactions by text or amount, e.g. to check whether an invoice was paid; ignores case, accents and umlaut spelling"
+    },
+    {
+      "name": "summarize_transactions",
+      "description": "Income, expenses and net per category, month, counterparty or account"
+    },
+    {
+      "name": "export_transactions_to_file",
+      "description": "Write all transactions of a range to a private JSON file"
+    },
     { "name": "export_portfolio", "description": "Securities positions with price, value and profit" },
     {
       "name": "create_bank_transfer",
