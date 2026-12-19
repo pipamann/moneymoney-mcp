@@ -6,6 +6,8 @@
 
 Lass deinen KI-Assistenten deine Finanzen aus [MoneyMoney](https://moneymoney.app/) auswerten: Kontostände, Umsätze, Kategorien, Budgets und Depot, per natürlicher Sprache. Der Server liest standardmäßig nur. Optional kann er Überweisungen vorbereiten; abschicken kannst nur du selbst, mit TAN in MoneyMoney.
 
+**Mit oder ohne MoneyMoney-Abo?** Seit Version 3.0.1 bringt MoneyMoney mit [KI Connect](https://moneymoney.app/ki-connect/) einen eigenen MCP-Server mit, allerdings nur im Abo. Dieser Server braucht kein Abo, eine gekaufte Lizenz reicht. Hast du ein Abo, sieh dir zuerst KI Connect an: Es kann mehr und lässt dich Konten einzeln freigeben. [Zum Vergleich](#ki-connect-oder-dieser-server)
+
 > **Inoffizielles Community-Projekt**, nicht von der [MRH applications GmbH](https://moneymoney.app/impressum/) entwickelt oder unterstützt. MoneyMoney ist eine eingetragene Marke der MRH applications GmbH.
 
 ---
@@ -33,8 +35,6 @@ Lass deinen KI-Assistenten deine Finanzen aus [MoneyMoney](https://moneymoney.ap
 Beim ersten Zugriff fragt macOS, ob dein KI-Programm (z. B. Claude, Cursor oder das Terminal) MoneyMoney steuern darf. Erlaube das. Ändern kannst du es später unter Systemeinstellungen → Datenschutz & Sicherheit → Automation.
 
 Seit Version 3.0.2 hat MoneyMoney zusätzlich eine eigene Freigabe für AppleScript, die Schnittstelle, über die dieser Server arbeitet. Fragt MoneyMoney „AppleScript-Zugriff erlauben?", klicke auf „Erlauben". Das Fenster nennt als Programm »osascript«, das macOS-Werkzeug, mit dem der Server MoneyMoney anspricht, und bis du antwortest, hängt die Abfrage. Ein- und ausschalten lässt sich der Zugriff in MoneyMoney unter Einstellungen → Sicherheit. Ist er aus, funktioniert dieser Server nicht.
-
-MoneyMoney bringt seit Version 3.0.1 mit KI Connect auch einen eigenen MCP-Server mit: [Welcher passt wann?](#ki-connect-oder-dieser-server)
 
 ### Einrichtung
 
@@ -205,6 +205,18 @@ Alle Umsatz-Tools filtern nach Konto, Kategorie, Zeitraum und mit `direction` na
 ## KI Connect oder dieser Server?
 
 [KI Connect](https://moneymoney.app/ki-connect/) ist der MCP-Server von MoneyMoney selbst, seit Version 3.0.1 und derzeit als Beta (Stand Dezember 2026).
+
+**Was KI Connect besser kann**
+- Du gibst Konten einzeln frei, Lesen und Schreiben getrennt, und MoneyMoney protokolliert jeden Zugriff. Dieser Server sieht immer alle Konten.
+- Es bereitet auch Sammelüberweisungen, Lastschriften und Daueraufträge vor. Dieser Server öffnet nur eine einzelne Überweisung.
+- Die KI kann Daten in MoneyMoney pflegen: Kategorien, Regeln, Budgets, Kommentare.
+- Es kommt vom Hersteller und wird mit MoneyMoney aktualisiert.
+
+**Was für diesen Server spricht**
+- Er braucht kein Abo.
+- Er liest standardmäßig nur und ändert nie etwas an deinen Daten.
+- Die Suche verzeiht Schreibweisen: „Müller" findet auch „MUELLER".
+- Er exportiert Umsätze in eine Datei, zum Weiterverarbeiten.
 
 | | KI Connect | Dieser Server |
 |---|---|---|
