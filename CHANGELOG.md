@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.1 (unveröffentlicht)
+## 0.5.1 (2026-12-19)
 
 **Geändert**
 - MoneyMoney 3.0.2 hat eine eigene Freigabe für AppleScript. Ist der Zugriff dort abgeschaltet, meldet der Server `APPLESCRIPT_DISABLED` und nennt die Einstellung, statt den Fehler als allgemeinen `APPLESCRIPT_ERROR` durchzureichen. `TIMEOUT` weist auch auf eine offene Freigabefrage von MoneyMoney hin.
